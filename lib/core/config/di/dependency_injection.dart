@@ -484,6 +484,7 @@ Future<void> setupLocator() async {
   sl.registerLazySingleton(() => MarkNewsPopupShownUseCase(sl()));
   sl.registerLazySingleton(() => MarkNewsReadUseCase(sl()));
   sl.registerLazySingleton(() => MarkAllNewsReadUseCase(sl()));
+  sl.registerLazySingleton(() => MarkNewsUpdateClickedUseCase(sl()));
 
   // Singleton: the Discover badge, the panel and the push detail page all
   // read and lower one unread count, and the "popup once per session" flag
@@ -494,6 +495,7 @@ Future<void> setupLocator() async {
       markPopupShownUseCase: sl(),
       markReadUseCase: sl(),
       markAllReadUseCase: sl(),
+      markUpdateClickedUseCase: sl(),
     ),
   );
   sl.registerFactory(

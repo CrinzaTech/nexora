@@ -24,4 +24,7 @@ abstract class NewsRepository {
   Future<Either<Failure, void>> markRead(int newsId);
 
   Future<Either<Failure, void>> markAllRead();
+
+  /// Update tapped on an App Update post; the server hides it from now on.
+  Future<Either<Failure, void>> markUpdateClicked(int newsId);
 }

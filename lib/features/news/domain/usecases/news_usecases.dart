@@ -53,6 +53,16 @@ class MarkNewsReadUseCase {
   Future<Either<Failure, void>> call(int newsId) => repository.markRead(newsId);
 }
 
+/// Update tapped on an App Update post — hides it for this learner.
+class MarkNewsUpdateClickedUseCase {
+  final NewsRepository repository;
+
+  MarkNewsUpdateClickedUseCase(this.repository);
+
+  Future<Either<Failure, void>> call(int newsId) =>
+      repository.markUpdateClicked(newsId);
+}
+
 class MarkAllNewsReadUseCase {
   final NewsRepository repository;
 

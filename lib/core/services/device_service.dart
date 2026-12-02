@@ -113,6 +113,45 @@ class DeviceService {
     return _cachedId!;
   }
 
+  /// Human-readable device name and OS version, shown to admins on the
+  /// learner's Device Log, e.g. `('Samsung SM-A155F', 'Android 14 (SDK 34)')`
+  /// or `('iPhone15,2', 'iOS 18.3')`. Never throws: either value is null
+  /// when the OS won't say. Not an identifier — see [getDeviceId] for that.
+  Future<({String? name, String? osVersion})> getDeviceDetails() async {
+    try {
+      if (Platform.isAndroid) {
+        final info = await _deviceInfoPlugin.androidInfo;
+        final brand = _capitalise(info.manufacturer.trim());
+        final model = info.model.trim();
+        // Most models don't repeat the brand ("SM-A155F"), some do
+        // ("Redmi Note 12") — avoid "Xiaomi Xiaomi ...".
+        final name = model.toLowerCase().startsWith(brand.toLowerCase())
+            ? model
+            : '$brand $model'.trim();
+        return (
+          name: name.isEmpty ? null : name,
+          osVersion: 'Android ${info.version.release} (SDK ${info.version.sdkInt})',
+        );
+      }
+      if (Platform.isIOS) {
+        final info = await _deviceInfoPlugin.iosInfo;
+        // utsname.machine is the exact model ("iPhone15,2"); info.model is
+        // only "iPhone".
+        final machine = info.utsname.machine.trim();
+        return (
+          name: machine.isNotEmpty ? machine : info.model,
+          osVersion: '${info.systemName} ${info.systemVersion}',
+        );
+      }
+    } catch (_) {
+      // Informational only — login must not fail over it.
+    }
+    return (name: null, osVersion: null);
+  }
+
+  static String _capitalise(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
   // ── Private helpers ────────────────────────────────────────────────────
 
   Future<String> _resolveFromOs() async {

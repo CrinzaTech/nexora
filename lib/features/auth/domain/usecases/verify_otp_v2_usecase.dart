@@ -26,12 +26,15 @@ class VerifyOtpV2UseCase {
   }) async {
     final orgId = OrgCodeService.instance.effectiveOrgCode;
     final deviceKey = await DeviceService.instance.getDeviceId();
+    final device = await DeviceService.instance.getDeviceDetails();
     return repository.verifyOtpV2(
       recipient: recipient,
       otpCode: otpCode,
       isPhone: isPhone,
       orgId: orgId,
       deviceKey: deviceKey,
+      deviceName: device.name,
+      osVersion: device.osVersion,
     );
   }
 }

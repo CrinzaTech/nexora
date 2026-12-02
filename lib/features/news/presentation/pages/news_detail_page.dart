@@ -56,7 +56,15 @@ class NewsDetailPage extends StatelessWidget {
                     // Already marked read when the page opened.
                     child: NewsActionButton(
                       item: item,
-                      onPressed: () => runNewsAction(context, item),
+                      onPressed: () async {
+                        await runNewsAction(context, item);
+                        // An App Update post is gone once Update is tapped.
+                        if (item.isAppUpdate &&
+                            context.mounted &&
+                            context.canPop()) {
+                          context.pop();
+                        }
+                      },
                     ),
                   ),
                 ),

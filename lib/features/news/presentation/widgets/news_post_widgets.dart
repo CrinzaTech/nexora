@@ -1,3 +1,4 @@
+import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/router/app_router.dart';
 import 'package:nexora/core/router/app_routes.dart';
 import 'package:nexora/core/theme/app_theme.dart';
@@ -5,6 +6,7 @@ import 'package:nexora/core/utils/utils.dart';
 import 'package:nexora/core/widgets/custom_network_image.dart';
 import 'package:nexora/core/widgets/custom_snackbar.dart';
 import 'package:nexora/features/news/data/models/news_item_model.dart';
+import 'package:nexora/features/news/presentation/bloc/news_home_cubit.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -224,6 +226,9 @@ class NewsActionButton extends StatelessWidget {
 /// has closed.
 Future<void> runNewsAction(BuildContext context, NewsItem item) async {
   final value = item.actionValue?.trim() ?? '';
+  // App Update: hide the post for good as soon as Update is tapped, whether
+  // or not the learner finishes updating in the store.
+  if (item.isAppUpdate) sl<NewsHomeCubit>().markUpdateClicked(item);
   switch (item.actionType) {
     case NewsActionType.externalLink:
       final uri = Uri.tryParse(value);

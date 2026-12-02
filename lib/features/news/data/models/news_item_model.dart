@@ -88,6 +88,10 @@ class NewsItem {
   final DateTime? expiresAt;
   final bool isRead;
 
+  /// A super-admin "update your app" post. Its button is an external link
+  /// to this org's store page; tapping it hides the post for good.
+  final bool isAppUpdate;
+
   const NewsItem({
     required this.newsId,
     required this.title,
@@ -100,6 +104,7 @@ class NewsItem {
     required this.publishedAt,
     this.expiresAt,
     this.isRead = false,
+    this.isAppUpdate = false,
   });
 
   bool get hasImage => imageUrl != null && imageUrl!.trim().isNotEmpty;
@@ -128,6 +133,7 @@ class NewsItem {
     publishedAt: publishedAt,
     expiresAt: expiresAt,
     isRead: isRead ?? this.isRead,
+    isAppUpdate: isAppUpdate,
   );
 
   factory NewsItem.fromJson(Map<String, dynamic> json) {
@@ -144,6 +150,7 @@ class NewsItem {
       publishedAt: _parseUtc(json['publishedAtUtc']) ?? DateTime.now(),
       expiresAt: _parseUtc(json['expiresAtUtc']),
       isRead: json['isRead'] as bool? ?? false,
+      isAppUpdate: json['isAppUpdate'] as bool? ?? false,
     );
   }
 

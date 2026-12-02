@@ -13,6 +13,10 @@ class DashboardData {
   final List<LearnerReview> learnerReviews;
   final List<SocialMediaLink> socialMediaLinks;
 
+  /// Admin-uploaded artwork for the Discover row; any slot left null keeps
+  /// the image bundled in the app.
+  final DiscoverIcons discoverIcons;
+
   const DashboardData({
     this.notificationCount = 0,
     this.banner = const [],
@@ -21,6 +25,7 @@ class DashboardData {
     this.newCourses = const [],
     this.learnerReviews = const [],
     this.socialMediaLinks = const [],
+    this.discoverIcons = const DiscoverIcons(),
   });
 
   factory DashboardData.fromJson(Map<String, dynamic> json) {
@@ -44,6 +49,34 @@ class DashboardData {
         json['socialMediaLinks'],
         SocialMediaLink.fromJson,
       ),
+      discoverIcons: DiscoverIcons.fromJson(json['discoverIcons']),
+    );
+  }
+}
+
+/// Custom images for the four Discover-row icons (`discoverIcons` on the
+/// dashboard). Each is a pre-signed URL, or null to use the bundled asset.
+/// Older APIs don't send the block at all, which reads as all-null.
+class DiscoverIcons {
+  final String? live;
+  final String? free;
+  final String? store;
+  final String? news;
+
+  const DiscoverIcons({this.live, this.free, this.store, this.news});
+
+  factory DiscoverIcons.fromJson(dynamic json) {
+    if (json is! Map) return const DiscoverIcons();
+    String? url(String key) {
+      final v = json[key]?.toString().trim();
+      return (v == null || v.isEmpty) ? null : v;
+    }
+
+    return DiscoverIcons(
+      live: url('live'),
+      free: url('free'),
+      store: url('store'),
+      news: url('news'),
     );
   }
 }

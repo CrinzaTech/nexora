@@ -101,6 +101,8 @@ class OtpRepositoryImpl implements OtpRepository {
     required bool isPhone,
     String? orgId,
     String? deviceKey,
+    String? deviceName,
+    String? osVersion,
   }) async {
     try {
       final json = await _apiClient.verifyOtpV2(<String, dynamic>{
@@ -111,6 +113,9 @@ class OtpRepositoryImpl implements OtpRepository {
         // Optional, and omitted rather than sent null: it scopes the
         // refresh-token family this login opens to one device.
         if (deviceKey != null) 'deviceKey': deviceKey,
+        // Shown on the admin Device Log; ignored by older backends.
+        if (deviceName != null) 'deviceName': deviceName,
+        if (osVersion != null) 'osVersion': osVersion,
       });
       // v2 response shape mirrors v1 — same deserialiser.
       final response = VerifyOtpResponseModel.fromJson(json);

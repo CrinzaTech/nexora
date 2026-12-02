@@ -47,9 +47,15 @@ class _NewsUpdatesPageState extends State<NewsUpdatesPage> {
     }
   }
 
-  void _open(NewsItem item) {
-    final read = context.read<NewsListCubit>().open(item);
-    context.push('${AppRoutes.newsDetail}?newsId=${item.newsId}', extra: read);
+  Future<void> _open(NewsItem item) async {
+    final cubit = context.read<NewsListCubit>();
+    final read = cubit.open(item);
+    await context.push(
+      '${AppRoutes.newsDetail}?newsId=${item.newsId}',
+      extra: read,
+    );
+    // An App Update post whose Update was tapped there is gone for good.
+    if (mounted) cubit.dropHidden();
   }
 
   @override

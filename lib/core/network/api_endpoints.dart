@@ -387,6 +387,11 @@ class ApiEndpoints {
   /// PUT /api/v1/news/read-all
   static const String newsReadAll = '/api/v1/news/read-all';
 
+  /// The learner tapped Update on an App Update post — it never comes back.
+  /// PUT /api/v1/news/{newsId}/update-clicked
+  static const String newsUpdateClicked =
+      '/api/v1/news/{newsId}/update-clicked';
+
   // ============================================================
   // CHAT GROUPS
   // ============================================================

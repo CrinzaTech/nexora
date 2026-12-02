@@ -1,6 +1,10 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:nexora/core/router/app_routes.dart';
 import 'package:nexora/core/theme/app_colors.dart';
+import 'package:nexora/core/utils/utils.dart';
 import 'dart:math' as math;
+
+import 'package:nexora/features/home/data/models/home_model.dart';
 
 import 'package:nexora/features/home_live/presentation/bloc/home_live_cubit.dart';
 import 'package:nexora/features/news/presentation/bloc/news_home_cubit.dart';
@@ -27,8 +31,13 @@ class DiscoverIconsRow extends StatelessWidget {
   /// width; set, they are this size and spread evenly, like the navbar's.
   final double? iconSize;
 
+  /// Org artwork from the dashboard API. A null slot (or one that fails to
+  /// load) shows the bundled asset, so the row never goes blank.
+  final DiscoverIcons icons;
+
   const DiscoverIconsRow({
     super.key,
+    this.icons = const DiscoverIcons(),
     this.top = topPadding,
     this.bottom,
     this.iconSize,
@@ -70,6 +79,33 @@ class DiscoverIconsRow extends StatelessWidget {
     return _RedRipple(live: classesLive + webinarsLive > 0);
   }
 
+  /// The org's uploaded image when there is one, else the bundled asset.
+  /// The asset doubles as placeholder and error fallback, so a slow network,
+  /// an expired link or a bad file all look like today's row.
+  Widget _artwork(_DiscoverItem item) {
+    final fallback = Image.asset(
+      item.asset,
+      semanticLabel: item.label,
+      fit: BoxFit.contain,
+    );
+    final url = item.imageUrl;
+    if (url == null) return fallback;
+    return Semantics(
+      label: item.label,
+      image: true,
+      child: CachedNetworkImage(
+        imageUrl: url,
+        // Pre-signed URLs change on every fetch; key on the object path so
+        // the cached file is reused until admin uploads a new image.
+        cacheKey: Utils.imageCacheKey(url),
+        fit: BoxFit.contain,
+        fadeInDuration: const Duration(milliseconds: 150),
+        placeholder: (_, __) => fallback,
+        errorWidget: (_, __, ___) => fallback,
+      ),
+    );
+  }
+
   Widget _tile(BuildContext context, _DiscoverItem item) {
     // A soft drop shadow under the round artwork, drawn as a circle a hair
     // inside the image so it hugs the disc rather than its square canvas.
@@ -98,7 +134,7 @@ class DiscoverIconsRow extends StatelessWidget {
             ),
           ),
         ),
-        Image.asset(item.asset, semanticLabel: item.label, fit: BoxFit.contain),
+        _artwork(item),
         if (item.badge > 0)
           Positioned(
             top: _shadowInset - 2,
@@ -146,12 +182,14 @@ class DiscoverIconsRow extends StatelessWidget {
     final items = <_DiscoverItem>[
       _DiscoverItem(
         asset: 'assets/icons/discover/live.png',
+        imageUrl: icons.live,
         label: 'Live Events',
         pulse: true,
         onTap: () => context.push(AppRoutes.liveEvents),
       ),
       _DiscoverItem(
         asset: 'assets/icons/discover/free.png',
+        imageUrl: icons.free,
         label: 'Free Content',
         onTap: () => context.push(AppRoutes.freeContent),
       ),
@@ -159,11 +197,13 @@ class DiscoverIconsRow extends StatelessWidget {
       if (storeAvailable)
         _DiscoverItem(
           asset: 'assets/icons/discover/store.png',
+        imageUrl: icons.store,
           label: 'Store & More',
           onTap: () => context.push(AppRoutes.store),
         ),
       _DiscoverItem(
         asset: 'assets/icons/discover/news.png',
+        imageUrl: icons.news,
         label: 'News',
         badge: newsUnread,
         onTap: () => context.push(AppRoutes.news),
@@ -189,6 +229,9 @@ class DiscoverIconsRow extends StatelessWidget {
 
 class _DiscoverItem {
   final String asset;
+
+  /// Org-uploaded replacement for [asset]; null keeps the asset.
+  final String? imageUrl;
   final String label;
   final VoidCallback onTap;
 
@@ -200,6 +243,7 @@ class _DiscoverItem {
 
   const _DiscoverItem({
     required this.asset,
+    this.imageUrl,
     required this.label,
     required this.onTap,
     this.pulse = false,

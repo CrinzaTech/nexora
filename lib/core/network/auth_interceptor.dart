@@ -74,6 +74,11 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    // Lets the API tailor platform-specific content, e.g. which store link
+    // an App Update post opens (and hiding it on the web).
+    options.headers['X-Platform'] = kIsWeb
+        ? 'web'
+        : (Platform.isIOS ? 'ios' : 'android');
     // Respect an Authorization header that the caller already set — this
     // is how chat-feature endpoints pass the dedicated chat JWT instead
     // of the main access token. Without this guard the interceptor
@@ -111,9 +116,7 @@ class AuthInterceptor extends Interceptor {
   /// answers 401 and renews properly. This only declines to infer
   /// anything about the session from the one endpoint least qualified to
   /// report on it.
-  static final RegExp _workshopPassPath = RegExp(
-    r'^/api/v1/workshop-pass/',
-  );
+  static final RegExp _workshopPassPath = RegExp(r'^/api/v1/workshop-pass/');
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {

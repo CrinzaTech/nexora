@@ -90,4 +90,10 @@ class NewsRepositoryImpl implements NewsRepository {
   @override
   Future<Either<Failure, void>> markAllRead() =>
       _send(() => _dio.put(ApiEndpoints.newsReadAll), (_) {});
+
+  @override
+  Future<Either<Failure, void>> markUpdateClicked(int newsId) => _send(
+    () => _dio.put(_withId(ApiEndpoints.newsUpdateClicked, newsId)),
+    (_) {},
+  );
 }

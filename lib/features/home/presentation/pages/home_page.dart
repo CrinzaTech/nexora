@@ -518,7 +518,9 @@ class _HomePageState extends State<HomePage>
                                                       : 1,
                                                   child: child,
                                                 ),
-                                            child: const DiscoverIconsRow(),
+                                            child: DiscoverIconsRow(
+                                              icons: dashboard.discoverIcons,
+                                            ),
                                           ),
                                         ),
                                       SizedBox(
@@ -711,7 +713,8 @@ class _HomePageState extends State<HomePage>
                                             width: 1,
                                           ),
                                         ),
-                                        child: const DiscoverIconsRow(
+                                        child: DiscoverIconsRow(
+                                          icons: dashboard.discoverIcons,
                                           top: 6,
                                           bottom: 6,
                                           iconSize: 80,

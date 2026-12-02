@@ -38,13 +38,16 @@ abstract class OtpRepository {
   ///
   /// [deviceKey] is the stable hardware identifier, optional per the
   /// backend contract — it scopes the refresh-token family this login
-  /// opens to one device.
+  /// opens to one device. [deviceName] / [osVersion] are informational,
+  /// shown to admins on the learner's Device Log.
   Future<Either<Failure, OtpVerificationModel>> verifyOtpV2({
     required String recipient,
     required String otpCode,
     required bool isPhone,
     String? orgId,
     String? deviceKey,
+    String? deviceName,
+    String? osVersion,
   });
 
   /// Convenience — same shape as [sendOtpV2]; lets the cubit /

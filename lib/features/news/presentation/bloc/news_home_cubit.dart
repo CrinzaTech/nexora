@@ -24,12 +24,14 @@ class NewsHomeCubit extends SafeCubit<NewsHomeState> {
   final MarkNewsPopupShownUseCase markPopupShownUseCase;
   final MarkNewsReadUseCase markReadUseCase;
   final MarkAllNewsReadUseCase markAllReadUseCase;
+  final MarkNewsUpdateClickedUseCase markUpdateClickedUseCase;
 
   NewsHomeCubit({
     required this.getNewsHomeUseCase,
     required this.markPopupShownUseCase,
     required this.markReadUseCase,
     required this.markAllReadUseCase,
+    required this.markUpdateClickedUseCase,
   }) : super(const NewsHomeState());
 
   /// The popup shows once per app session, even if `/news/home` answers
@@ -40,6 +42,13 @@ class NewsHomeCubit extends SafeCubit<NewsHomeState> {
   /// post while a `/news/home` that predates the read is still in flight;
   /// this keeps that post from popping up on top of itself.
   final Set<int> _readThisSession = {};
+
+  /// App Update posts whose Update button was tapped on this device. The
+  /// server stops returning them; this hides them before it catches up.
+  final Set<int> _hiddenThisSession = {};
+
+  /// Whether [newsId] was dismissed for good on this device (Update tapped).
+  bool isHidden(int newsId) => _hiddenThisSession.contains(newsId);
 
   /// `GET /news/home`. Safe to call as often as Home likes.
   Future<void> refresh() async {
@@ -52,6 +61,7 @@ class NewsHomeCubit extends SafeCubit<NewsHomeState> {
             ? const <NewsItem>[]
             : summary.popups
                   .where((p) => !_readThisSession.contains(p.newsId))
+                  .where((p) => !_hiddenThisSession.contains(p.newsId))
                   .toList();
         emit(NewsHomeState(unreadCount: summary.unreadCount, popups: popups));
       },
@@ -104,6 +114,29 @@ class NewsHomeCubit extends SafeCubit<NewsHomeState> {
     );
   }
 
+  /// Update tapped on an App Update post: hide it here at once, lower the
+  /// badge if it was unread, and tell the server (which then stops
+  /// returning it). Fire and forget, like [markRead].
+  void markUpdateClicked(NewsItem item) {
+    if (!item.isAppUpdate || !_hiddenThisSession.add(item.newsId)) return;
+    // markRead (popup button, detail page) may already have lowered the
+    // badge for this post — never count it twice.
+    final alreadyCounted = item.isRead || !_readThisSession.add(item.newsId);
+    if (!alreadyCounted && state.unreadCount > 0) {
+      emit(state.copyWith(unreadCount: state.unreadCount - 1));
+    }
+    unawaited(
+      markUpdateClickedUseCase(item.newsId).then(
+        (r) => r.fold(
+          (f) => Utils.debugLog(
+            'NewsHomeCubit: update-clicked(${item.newsId}) failed: ${f.message}',
+          ),
+          (_) {},
+        ),
+      ),
+    );
+  }
+
   /// Clears the badge straight away; the server catches up in the
   /// background. A failure is fixed by the next [refresh].
   void markAllRead() {
@@ -128,6 +161,7 @@ class NewsHomeCubit extends SafeCubit<NewsHomeState> {
   void reset() {
     _popupShownThisSession = false;
     _readThisSession.clear();
+    _hiddenThisSession.clear();
     emit(const NewsHomeState());
   }
 }

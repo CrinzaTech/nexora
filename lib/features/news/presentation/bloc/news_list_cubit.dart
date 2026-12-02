@@ -43,7 +43,7 @@ class NewsListCubit extends SafeCubit<NewsListState> {
       },
       (page) {
         homeCubit.syncUnreadCount(page.unreadCount);
-        emit(NewsListState.loaded(page.items, page));
+        emit(NewsListState.loaded(_visible(page.items), page));
       },
     );
   }
@@ -69,7 +69,7 @@ class NewsListCubit extends SafeCubit<NewsListState> {
       emit(
         NewsListState.loaded([
           ...current.items,
-          ...page.items.where((n) => !seen.contains(n.newsId)),
+          ..._visible(page.items).where((n) => !seen.contains(n.newsId)),
         ], page),
       );
     });
@@ -91,6 +91,20 @@ class NewsListCubit extends SafeCubit<NewsListState> {
     }
     return read;
   }
+
+  /// Removes App Update posts whose Update button was tapped (e.g. on the
+  /// detail page this panel opened). Call when returning to the panel.
+  void dropHidden() {
+    final current = state.mapOrNull(loaded: (s) => s);
+    if (current == null) return;
+    final kept = _visible(current.items);
+    if (kept.length != current.items.length) {
+      emit(NewsListState.loaded(kept, current.page));
+    }
+  }
+
+  List<NewsItem> _visible(List<NewsItem> items) =>
+      items.where((n) => !homeCubit.isHidden(n.newsId)).toList();
 
   void markAllRead() {
     homeCubit.markAllRead();
