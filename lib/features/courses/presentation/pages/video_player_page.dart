@@ -1,5 +1,6 @@
 import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/services/content_completion_service.dart';
+import 'package:nexora/core/services/video_error_reporter.dart';
 import 'package:nexora/core/theme/app_colors.dart';
 import 'package:nexora/core/theme/app_sizes.dart';
 import 'package:nexora/core/theme/app_typography.dart';
@@ -149,6 +150,22 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   bool get _isLiveRecording => (widget.liveRoomId ?? '').isNotEmpty;
 
+  /// A mid-playback error is reported once per controller, not on every
+  /// listener tick while the player sits in its error state.
+  bool _playbackErrorReported = false;
+
+  void _reportVideoError(String stage, Object error, [StackTrace? stack]) {
+    VideoErrorReporter.report(
+      stage: stage,
+      error: error,
+      stack: stack,
+      url: _effectiveUrl,
+      title: widget.title,
+      nodeId: widget.nodeId,
+      coursePurchasedId: widget.coursePurchasedId,
+    );
+  }
+
   /// Asks the recording endpoint for a fresh signed URL. Returns false
   /// (with [_error] set to the server's message where it gave one) when
   /// there is nothing playable any more.
@@ -180,6 +197,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     final dead = _controller;
     _controller = null;
     _playerReady = false;
+    _playbackErrorReported = false;
     dead?.dispose();
   }
 
@@ -235,6 +253,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   void _onYoutubeError(int code) {
+    _reportVideoError('youtube', 'YouTube IFrame error code $code');
     if (!mounted) return;
     setState(() => _youtubeErrorCode = code);
   }
@@ -363,7 +382,12 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
-    } catch (e) {
+    } catch (e, st) {
+      _reportVideoError(
+        _isLiveRecording && !_autoRefetched ? 'init_recording_first_try' : 'init',
+        e,
+        st,
+      );
       // Live-class recording: the most likely cause is an expired signed
       // link (403 from the storage host). Fetch a fresh one and try once.
       if (_isLiveRecording && !_autoRefetched && mounted) {
@@ -468,6 +492,18 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   void _onControllerUpdate() {
+    // Error after a successful start — the "Error while playing video" card
+    // pod_player draws itself. Usually the decoder giving up on the file.
+    final value = _controller?.videoPlayerValue;
+    if (value != null && value.hasError && !_playbackErrorReported) {
+      _playbackErrorReported = true;
+      _reportVideoError(
+        'playback',
+        '${value.errorDescription ?? 'unknown'} '
+        '(at ${value.position.inSeconds}s of ${value.duration.inSeconds}s)',
+      );
+    }
+
     final newRatio = _controller?.videoPlayerValue?.aspectRatio;
     if (newRatio != null && newRatio > 0 && newRatio != _lastAspectRatio) {
       if (mounted) {
