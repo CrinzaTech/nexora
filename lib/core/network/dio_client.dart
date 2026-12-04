@@ -11,7 +11,9 @@ BaseOptions _baseOptions() {
 
   return BaseOptions(
     baseUrl: baseUrl,
-    connectTimeout: const Duration(seconds: 15),
+    // 30s, not 15s: students on weak 2G/3G signal were timing out before
+    // the TLS handshake finished.
+    connectTimeout: const Duration(seconds: 30),
     receiveTimeout: const Duration(seconds: 30),
     sendTimeout: const Duration(seconds: 15),
     headers: {

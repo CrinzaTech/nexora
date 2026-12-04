@@ -47,19 +47,34 @@ class VideoErrorReporter {
     debugPrint('Video error [$stage]: $reason');
     if (kDebugMode) return;
 
+    final FirebaseCrashlytics c;
     try {
-      final c = FirebaseCrashlytics.instance;
-      final uri = Uri.tryParse(url);
-      await Future.wait([
-        c.setCustomKey('video_stage', stage),
-        c.setCustomKey('video_host', uri?.host ?? ''),
-        c.setCustomKey('video_path', _clip(uri?.path ?? url, 300)),
-        c.setCustomKey('video_title', _clip(title, 150)),
-        c.setCustomKey('video_node_id', nodeId),
-        c.setCustomKey('video_course_purchased_id', coursePurchasedId),
-        c.setCustomKey('video_org', OrgCodeService.instance.effectiveOrgCode ?? ''),
-        c.setCustomKey('video_user_phone_last4', _phoneLast4()),
-      ]);
+      c = FirebaseCrashlytics.instance;
+    } catch (_) {
+      return; // Firebase never came up — nothing to report to.
+    }
+
+    // Each key on its own: one failing (e.g. the profile not loaded) must not
+    // cost the whole report, which used to be skipped along with it.
+    final uri = Uri.tryParse(url);
+    Future<void> key(String k, Object Function() v) async {
+      try {
+        await c.setCustomKey(k, v());
+      } catch (_) {}
+    }
+
+    await key('video_stage', () => stage);
+    await key('video_reason', () => _clip(reason, 1000));
+    await key('video_host', () => uri?.host ?? '');
+    await key('video_path', () => _clip(uri?.path ?? url, 300));
+    await key('video_title', () => _clip(title, 150));
+    await key('video_node_id', () => nodeId);
+    await key('video_course_purchased_id', () => coursePurchasedId);
+    await key('video_org', () => OrgCodeService.instance.effectiveOrgCode ?? '');
+    await key('video_user_phone_last4', _phoneLast4);
+
+    try {
+      c.log('Lecture video failed ($stage): $reason');
       await c.recordError(
         VideoPlaybackError(stage, reason),
         stack ?? StackTrace.current,

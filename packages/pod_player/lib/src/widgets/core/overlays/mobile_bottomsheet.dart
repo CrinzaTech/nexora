@@ -20,10 +20,15 @@ class _MobileBottomSheet extends StatelessWidget {
               icon: Icons.video_settings_rounded,
               subText: '${podCtr.vimeoPlayingVideoQuality}p',
               onTap: () {
-                Navigator.of(context).pop();
+                // Crinza patch: this sheet's `context` is dead once it is popped;
+                // using it 100 ms later threw "Null check operator used on a null
+                // value" on slow phones. The navigator's own context outlives it.
+                final navigator = Navigator.of(context);
+                navigator.pop();
                 Timer(const Duration(milliseconds: 100), () {
+                  if (!navigator.mounted) return;
                   showModalBottomSheet<void>(
-                    context: context,
+                    context: navigator.context,
                     builder: (context) => SafeArea(
                       child: _VideoQualitySelectorMob(
                         tag: tag,
@@ -53,10 +58,15 @@ class _MobileBottomSheet extends StatelessWidget {
             icon: Icons.slow_motion_video_rounded,
             subText: podCtr.currentPaybackSpeed,
             onTap: () {
-              Navigator.of(context).pop();
+              // Crinza patch: this sheet's `context` is dead once it is popped;
+              // using it 100 ms later threw "Null check operator used on a null
+              // value" on slow phones. The navigator's own context outlives it.
+              final navigator = Navigator.of(context);
+              navigator.pop();
               Timer(const Duration(milliseconds: 100), () {
+                if (!navigator.mounted) return;
                 showModalBottomSheet<void>(
-                  context: context,
+                  context: navigator.context,
                   isScrollControlled: true,
                   builder: (context) => SafeArea(
                     child: _VideoPlaybackSelectorMob(

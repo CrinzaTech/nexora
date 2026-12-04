@@ -154,6 +154,60 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   /// listener tick while the player sits in its error state.
   bool _playbackErrorReported = false;
 
+  // ── Automatic recovery ────────────────────────────────────────────────
+  //
+  // Some phones refuse a media resource for a moment — the hardware decoder
+  // ("MediaCodecVideoRenderer error") or the audio output ("Cannot create
+  // AudioTrack", ERROR_CODE_AUDIO_TRACK_INIT_FAILED) — typically because
+  // another app or a player that is still being released holds it. Instead
+  // of showing "Error while playing video", rebuild the player after a short
+  // wait and resume where the student was. Twice at most, then show the error.
+  static const int _kMaxAutoRecoveries = 2;
+  int _autoRecoveries = 0;
+  bool _recovering = false;
+  Duration _lastGoodPosition = Duration.zero;
+  Duration? _resumeAt;
+
+  static final RegExp _transientMediaError = RegExp(
+    r'AUDIO_TRACK_INIT_FAILED|AUDIO_TRACK_WRITE_FAILED|AudioTrack|'
+    r'DECODER_INIT_FAILED|DECODING_FAILED|DECODER_QUERY_FAILED|'
+    r'MediaCodecVideoRenderer|MediaCodecAudioRenderer|'
+    r'IO_NETWORK_CONNECTION_FAILED|IO_NETWORK_CONNECTION_TIMEOUT|'
+    r'IO_UNSPECIFIED|Source error',
+  );
+
+  static bool _isTransientMediaError(Object error) {
+    final text = error is PlatformException
+        ? '${error.code} ${error.message} ${error.details}'
+        : error.toString();
+    return _transientMediaError.hasMatch(text);
+  }
+
+  Future<void> _autoRecover(Duration resumeAt) async {
+    if (_recovering || !mounted) return;
+    _recovering = true;
+    _autoRecoveries++;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    // Take the player widget off screen BEFORE disposing its controller:
+    // disposing it while PodVideoPlayer is still mounted left that widget
+    // reading a deleted controller ("StatefulElement.state" null check).
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) {
+      _recovering = false; // dispose() already released the controller
+      return;
+    }
+    _discardFailedController();
+    // Give the phone time to release the old decoder / audio track.
+    await Future<void>.delayed(Duration(milliseconds: 1500 * _autoRecoveries));
+    _recovering = false;
+    if (!mounted) return;
+    _resumeAt = resumeAt;
+    await _initPlayer();
+  }
+
   void _reportVideoError(String stage, Object error, [StackTrace? stack]) {
     VideoErrorReporter.report(
       stage: stage,
@@ -351,10 +405,19 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     try {
       await controller.initialise();
       _playerReady = true;
+      final resumeAt = _resumeAt;
+      _resumeAt = null;
+      if (resumeAt != null && resumeAt > Duration.zero) {
+        await controller.videoSeekTo(resumeAt);
+      }
       if (_trackingEnabled) {
         _controller?.addListener(_onPlaybackTick);
       }
       _controller?.addListener(_onControllerUpdate);
+      // pod_player attaches listeners asynchronously; an error raised right
+      // at the start of playback (before the listener is in place) would
+      // otherwise never be reported. Check the current value once.
+      Future<void>.delayed(const Duration(seconds: 1), _onControllerUpdate);
 
       if (widget.activateWatermark) {
         final profileState = sl<ProfileCubit>().state;
@@ -384,10 +447,18 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       }
     } catch (e, st) {
       _reportVideoError(
-        _isLiveRecording && !_autoRefetched ? 'init_recording_first_try' : 'init',
+        _isLiveRecording && !_autoRefetched
+            ? 'init_recording_first_try'
+            : (_autoRecoveries > 0 ? 'init_recovery_$_autoRecoveries' : 'init'),
         e,
         st,
       );
+      if (_isTransientMediaError(e) &&
+          _autoRecoveries < _kMaxAutoRecoveries &&
+          mounted) {
+        await _autoRecover(_resumeAt ?? _lastGoodPosition);
+        return;
+      }
       // Live-class recording: the most likely cause is an expired signed
       // link (403 from the storage host). Fetch a fresh one and try once.
       if (_isLiveRecording && !_autoRefetched && mounted) {
@@ -402,16 +473,31 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       }
       if (mounted) {
         setState(() {
-          _error = 'Failed to load video';
+          _error = _isNoInternetError(e)
+              ? 'No internet connection.\nCheck your connection and tap Retry.'
+              : 'Failed to load video';
           _isLoading = false;
         });
       }
     }
   }
 
+  static final RegExp _noInternetError = RegExp(
+    r'UnknownHostException|Unable to resolve host|EAI_NODATA|'
+    r'IO_NETWORK_CONNECTION_FAILED|IO_NETWORK_CONNECTION_TIMEOUT',
+  );
+
+  static bool _isNoInternetError(Object error) {
+    final text = error is PlatformException
+        ? '${error.code} ${error.message} ${error.details}'
+        : error.toString();
+    return _noInternetError.hasMatch(text);
+  }
+
   /// Retry button for the pod_player branch. A live-class recording always
   /// gets a fresh signed URL first — the old one may have expired.
   Future<void> _retryPlayer() async {
+    _autoRecoveries = 0;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -492,16 +578,29 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   void _onControllerUpdate() {
+    if (!mounted) return;
     // Error after a successful start — the "Error while playing video" card
     // pod_player draws itself. Usually the decoder giving up on the file.
     final value = _controller?.videoPlayerValue;
+    if (value != null && !value.hasError && value.isInitialized &&
+        value.position > Duration.zero) {
+      _lastGoodPosition = value.position;
+    }
     if (value != null && value.hasError && !_playbackErrorReported) {
       _playbackErrorReported = true;
+      final description = value.errorDescription ?? 'unknown';
       _reportVideoError(
-        'playback',
-        '${value.errorDescription ?? 'unknown'} '
-        '(at ${value.position.inSeconds}s of ${value.duration.inSeconds}s)',
+        _autoRecoveries > 0 ? 'playback_recovery_$_autoRecoveries' : 'playback',
+        '$description '
+        '(at ${_lastGoodPosition.inSeconds}s of ${value.duration.inSeconds}s)',
       );
+      if (_isTransientMediaError(description) &&
+          _autoRecoveries < _kMaxAutoRecoveries) {
+        // Not inline: we are inside the old controller's notifyListeners(),
+        // and disposing a ChangeNotifier during its own notification throws.
+        final resumeAt = _lastGoodPosition;
+        Future<void>(() => _autoRecover(resumeAt));
+      }
     }
 
     final newRatio = _controller?.videoPlayerValue?.aspectRatio;
@@ -573,12 +672,31 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           );
         }
 
-        final renderBox =
-            _playerKey.currentContext?.findRenderObject() as RenderBox?;
-        if (renderBox == null) return const SizedBox.shrink();
+        // The player can be absent or not yet laid out — while loading, and
+        // for a frame after an automatic recovery re-creates it. Reading
+        // `size` before layout throws "Null check operator used on a null
+        // value", which used to replace the watermark with an error box.
+        final renderObject = _playerKey.currentContext?.findRenderObject();
+        if (renderObject is! RenderBox ||
+            !renderObject.attached ||
+            !renderObject.hasSize) {
+          return const SizedBox.shrink();
+        }
+        final renderBox = renderObject;
 
-        final position = renderBox.localToGlobal(Offset.zero);
-        final size = renderBox.size;
+        // localToGlobal walks up to the screen root; while the page is
+        // mid-rebuild (or the player is being re-created) that chain can be
+        // broken and it throws. An exception here also aborted the whole
+        // frame and left the player subtree half-built — so never throw:
+        // skip the watermark for this frame, the next frame redraws it.
+        final Offset position;
+        final Size size;
+        try {
+          position = renderBox.localToGlobal(Offset.zero);
+          size = renderBox.size;
+        } catch (_) {
+          return const SizedBox.shrink();
+        }
 
         return Positioned(
           left: position.dx,
@@ -793,17 +911,17 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           ],
         );
 
-        if (screenAspectRatio > _lastAspectRatio) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [stack],
-          );
-        } else {
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [stack],
-          );
-        }
+        // A single Flex whose direction changes, not Row ↔ Column: those
+        // are different widget types, so switching re-parented the
+        // GlobalKey'd player subtree, which crashed ("StatefulElement.state")
+        // when it happened in a frame that was already failing.
+        return Flex(
+          direction: screenAspectRatio > _lastAspectRatio
+              ? Axis.horizontal
+              : Axis.vertical,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [stack],
+        );
       },
     );
   }

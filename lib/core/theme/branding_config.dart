@@ -379,8 +379,11 @@ class BrandingConfig {
   /// ([wideTileImageAspectRatio], width ÷ height) and the image fills the
   /// cell's full width, so rows sit tight with no dead space.
   ///
-  /// Only meaningful when [tileOnlyIcon] is true, [tileBg] and [tileBgFill]
-  /// are false, and [tileBig] is off.
+  /// Works with the image bare ([tileBg] off) or on the [tileBgFill]
+  /// gradient card, which stretches to the wide shape. Not with the
+  /// neumorphic [tileBg] card, which is a fixed square.
+  ///
+  /// Only meaningful when [tileOnlyIcon] is true and [tileBig] is off.
   final bool tileWideImage;
 
   // ── Home ───────────────────────────────────────────────────────────

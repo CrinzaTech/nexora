@@ -1,19 +1,21 @@
 import 'package:dio/dio.dart';
 import 'package:nexora/core/error/failures.dart';
 
+/// Learner-facing copy for transport failures. [AppErrorView] matches on
+/// these to pick the right illustration, so change them in one place only.
+const String kTimeoutMessage =
+    'Connection timed out. Check your internet connection.';
+const String kNoInternetMessage = 'No internet connection.';
+
 /// Converts a [DioException] into the app's [Failure] sealed type.
 Failure mapDioExceptionToFailure(DioException e) {
   switch (e.type) {
     case DioExceptionType.connectionTimeout:
     case DioExceptionType.sendTimeout:
     case DioExceptionType.receiveTimeout:
-      return Failure.network(
-        message: 'Connection timed out. Check your internet connection.',
-      );
+      return Failure.network(message: kTimeoutMessage);
     case DioExceptionType.connectionError:
-      return Failure.network(
-        message: 'No internet connection.',
-      );
+      return Failure.network(message: kNoInternetMessage);
     case DioExceptionType.badResponse:
       final statusCode = e.response?.statusCode;
       final message = _extractServerMessage(e.response) ??

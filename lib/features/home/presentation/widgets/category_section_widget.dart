@@ -354,10 +354,14 @@ class _BannerTileState extends State<_BannerTile>
   /// Now that [_heightFraction] fixes the band's height, this no longer sizes
   /// anything — it only decides how the two lines are distributed inside a
   /// band that is already there. That makes it a straight typographic call
-  /// rather than a trade against the tile's proportions, so it runs loose:
-  /// two short stacked words want air between them, and there is spare room
-  /// in the band to give.
-  static const double _lineHeight = 1.45;
+  /// rather than a trade against the tile's proportions.
+  ///
+  /// Kept tight so a two-line label reads as one block. At 1.45 the gap
+  /// between lines looked like two separate captions, worst on Devanagari
+  /// (e.g. "पोलीस भरती टेस्ट / सिरीज"), whose matras already add height of their
+  /// own. 1.15 still clears those matras; the leading is split evenly above
+  /// and below each line (see the TextStyle) so neither line gets clipped.
+  static const double _lineHeight = 1.15;
 
   /// Banner height as a share of the tile.
   ///
@@ -498,6 +502,7 @@ class _BannerTileState extends State<_BannerTile>
                             fontSize: fontSize,
                             fontWeight: FontWeight.w700,
                             height: _lineHeight,
+                            leadingDistribution: TextLeadingDistribution.even,
                           ),
                         ),
                       ),
@@ -713,9 +718,19 @@ class CategorySection extends StatelessWidget {
                 final double bareImageHeight = currentBranding.tileWideImage
                     ? cellWidth / wideTileImageAspectRatio
                     : cellWidth;
+                //
+                // The shape also holds under Tile_Bg_Fill: the gradient card
+                // stretches to whatever cell it gets, so it simply takes the
+                // wide shape with the image filling it. The neumorphic card
+                // (Tile_Bg) is a fixed square footprint and cannot, so it
+                // keeps its own cell.
+                final bool wideCell =
+                    !tileBig &&
+                    currentBranding.tileWideImage &&
+                    (currentBranding.tileBgFill || !currentBranding.tileBg);
                 final double cellHeight = tileBig
                     ? cellWidth
-                    : bareIcon
+                    : (bareIcon || wideCell)
                     ? bareImageHeight +
                           (showText
                               ? iconMetrics.gap + iconMetrics.labelHeight
@@ -893,6 +908,7 @@ class _CategoryCard extends StatelessWidget {
             tileBgDark: tileBgDark,
             pngBg: pngBg,
             pngBgDark: pngBgDark,
+            wideImage: currentBranding.tileWideImage,
             onTap: onTap,
           )
         : _DefaultCard(
@@ -1391,6 +1407,7 @@ class _FilledCard extends StatefulWidget {
   final bool tileBgDark;
   final bool pngBg;
   final bool pngBgDark;
+  final bool wideImage;
   final VoidCallback? onTap;
 
   const _FilledCard({
@@ -1409,6 +1426,7 @@ class _FilledCard extends StatefulWidget {
     this.tileBgDark = false,
     this.pngBg = false,
     this.pngBgDark = false,
+    this.wideImage = false,
     this.onTap,
   });
 
@@ -1897,8 +1915,14 @@ class _FilledCardState extends State<_FilledCard>
 
   Widget _artwork() {
     /// The artwork alone — full-bleed inside whatever box it is handed.
+    ///
+    /// Tile_Wide_Image drops the inset: the upload is already a finished
+    /// card, so the gradient sits behind it without shrinking it — the image
+    /// keeps the exact width it has with the background off.
     return Padding(
-      padding: EdgeInsets.all(Screen.getSize(6)),
+      padding: widget.wideImage && !widget.tileBig && !widget.banner
+          ? EdgeInsets.zero
+          : EdgeInsets.all(Screen.getSize(6)),
       child: SizedBox.expand(
         // LayoutBuilder because the contour shadow scales
         // off the icon's rendered extent, and on a filled

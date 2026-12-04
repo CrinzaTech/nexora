@@ -117,12 +117,17 @@ Future<void> _launchInBrowser(BuildContext context, String html) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final bytes = utf8.encode(html);
 
-    server.first.then((request) async {
-      request.response.headers.contentType = ContentType.html;
-      request.response.add(bytes);
-      await request.response.close();
-      await server.close();
-    });
+    server.first
+        .then((request) async {
+          request.response.headers.contentType = ContentType.html;
+          request.response.add(bytes);
+          await request.response.close();
+          await server.close();
+        })
+        // If the browser never asks for the page, the safety net below closes
+        // the server and `first` completes with "Bad state: No element".
+        // Nothing to tell the user at that point.
+        .catchError((Object e) => debugPrint('Receipt server: $e'));
     // Safety net in case the browser never requests the page (e.g. the
     // user backs out of the app chooser) — don't leak the socket.
     Future.delayed(const Duration(minutes: 2), () => server.close(force: true));

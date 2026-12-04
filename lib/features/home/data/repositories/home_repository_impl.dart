@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 
 import 'package:nexora/core/error/failures.dart';
 import 'package:nexora/core/network/api_client.dart';
+import 'package:nexora/core/network/network_exception_mapper.dart';
 import 'package:nexora/features/home/data/models/home_model.dart';
 import 'package:nexora/features/home/domain/repositories/home_repository.dart';
 
@@ -18,11 +19,7 @@ class HomeRepositoryImpl implements HomeRepository {
       final data = response['data'] as Map<String, dynamic>? ?? const {};
       return Right(DashboardData.fromJson(data));
     } on DioException catch (e) {
-      return Left(
-        ServerFailure(
-          message: e.response?.data?['message']?.toString() ?? e.message ?? 'Failed to load dashboard',
-        ),
-      );
+      return Left(mapDioExceptionToFailure(e));
     } catch (e) {
       return Left(ServerFailure(message: e.toString()));
     }
