@@ -242,7 +242,18 @@ class CustomActionButton extends StatelessWidget {
                         : AppColors.onFill(bgColor),
                   ),
                 ),
-                onTap: onTap,
+                // ArgonButton's stopLoading reverses an AnimationController
+                // with no disposed-check, so a caller that awaits work which
+                // removes this button (e.g. a retry that swaps the error view
+                // for a loader) crashed with "Null check operator used on a
+                // null value". Drop the call once this subtree is unmounted.
+                onTap: (startLoading, stopLoading, btnState) => onTap(
+                  startLoading,
+                  () {
+                    if (context.mounted) stopLoading();
+                  },
+                  btnState,
+                ),
                 child: Center(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

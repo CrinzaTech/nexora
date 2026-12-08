@@ -199,23 +199,20 @@ class SessionService {
   /// existing-user login — completes.
   Future<void> saveProfileComplete(bool value) async {
     _cachedProfileComplete = value;
-    await _storage.write(
-      key: StorageKeys.profileComplete,
-      value: value.toString(),
-    );
+    await _write(StorageKeys.profileComplete, value.toString());
   }
 
   /// Persist the FCM token to secure storage and refresh the cache.
   Future<void> saveFcmToken(String token) async {
     _cachedFcmToken = token;
-    await _storage.write(key: StorageKeys.fcmToken, value: token);
+    await _write(StorageKeys.fcmToken, token);
   }
 
   /// Persist the chat JWT to secure storage and refresh the cache.
   /// Called after a successful `/api/v1/generate-token-v2` response.
   Future<void> saveChatToken(String token) async {
     _cachedChatToken = token;
-    await _storage.write(key: StorageKeys.chatToken, value: token);
+    await _write(StorageKeys.chatToken, token);
   }
 
   /// Drop **only** the chat JWT, leaving the main session intact.

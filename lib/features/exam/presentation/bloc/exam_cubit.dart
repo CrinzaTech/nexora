@@ -1095,8 +1095,13 @@ class ExamCubit extends SafeCubit<ExamState> {
   Future<int> _exitsUsed() async {
     final attemptId = _attemptId;
     if (attemptId == null) return 0;
-    final raw = await secureStorage.read(key: _exitKey(attemptId));
-    return int.tryParse(raw ?? '') ?? 0;
+    try {
+      final raw = await secureStorage.read(key: _exitKey(attemptId));
+      return int.tryParse(raw ?? '') ?? 0;
+    } catch (_) {
+      // Broken keystore: count as no exits used rather than crash the exam.
+      return 0;
+    }
   }
 
   /// Exits the student has left. Zero means the next back press submits.
@@ -1135,7 +1140,11 @@ class ExamCubit extends SafeCubit<ExamState> {
     final attemptId = _attemptId;
     if (attemptId == null) return false;
     final key = _quizRulesKey(attemptId);
-    if (await secureStorage.read(key: key) != null) return false;
+    try {
+      if (await secureStorage.read(key: key) != null) return false;
+    } catch (_) {
+      // Broken keystore: showing the rules again beats crashing the quiz.
+    }
     await secureStorage.write(key: key, value: '1');
     return true;
   }
