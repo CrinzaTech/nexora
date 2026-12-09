@@ -107,20 +107,13 @@ public final class CrinzaRenderersFactory extends DefaultRenderersFactory {
       return sonic.isEnded();
     }
 
-    @Override
-    public long getDurationAfterProcessorApplied(long durationUs) {
-      return active ? sonic.getDurationAfterProcessorApplied(durationUs) : durationUs;
-    }
-
+    // NOTE: the app forces androidx.media3 1.3.1 at runtime (see android/app/build.gradle.kts).
+    // Only use the 1.3.1 AudioProcessor API here: newer types such as
+    // AudioProcessor.StreamMetadata or getDurationAfterProcessorApplied() do not exist at
+    // runtime and crash the playback thread with NoClassDefFoundError.
     @Override
     public void flush() {
-      // Sonic only implements flush(StreamMetadata); its no-arg flush() throws.
-      sonic.flush(StreamMetadata.DEFAULT);
-    }
-
-    @Override
-    public void flush(StreamMetadata streamMetadata) {
-      sonic.flush(streamMetadata);
+      sonic.flush();
     }
 
     @Override

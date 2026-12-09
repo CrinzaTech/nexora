@@ -56,7 +56,9 @@ android {
     }
 
     dependencies {
-        val exoplayerVersion = "1.9.2"
+        // Must match the version forced in android/app/build.gradle.kts (runtime = 1.3.1),
+        // otherwise newer APIs compile fine here and crash at runtime.
+        val exoplayerVersion = "1.3.1"
         implementation("androidx.media3:media3-exoplayer:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-hls:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-dash:${exoplayerVersion}")
