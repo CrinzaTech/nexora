@@ -145,6 +145,7 @@ import 'package:nexora/features/webinar/presentation/bloc/webinar_checkout_cubit
 import 'package:nexora/features/workshop_pass/data/repositories/workshop_pass_repository_impl.dart';
 import 'package:nexora/features/workshop_pass/data/services/workshop_pass_cache.dart';
 import 'package:nexora/features/workshop_pass/domain/repositories/workshop_pass_repository.dart';
+import 'package:nexora/features/downloads/data/services/offline_library.dart';
 import 'package:nexora/features/workshop_pass/domain/usecases/download_workshop_pass_usecase.dart';
 import 'package:nexora/features/workshop_pass/domain/usecases/get_workshop_pass_usecase.dart';
 import 'package:nexora/features/workshop_pass/presentation/bloc/workshop_pass_cubit.dart';
@@ -261,6 +262,9 @@ Future<void> setupLocator() async {
   sl.registerLazySingleton(() => RecentCoursesStore());
   sl.registerLazySingleton(() => RecentVideosStore());
   sl.registerLazySingleton(() => CourseBookmarkStore());
+  sl.registerLazySingleton(
+    () => OfflineLibrary(sl<Dio>(), sl<SessionService>(), sl<GetCourseDetailUseCase>()),
+  );
   sl.registerLazySingleton(() => CoursePerformanceRepository(sl<Dio>()));
   sl.registerFactory(() => CoursePerformanceCubit(sl<CoursePerformanceRepository>()));
   sl.registerLazySingleton(() => GetLiveClassPlaybackUseCase(sl()));

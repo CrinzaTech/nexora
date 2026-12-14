@@ -279,5 +279,8 @@ class AppRoutes {
   /// My Courses → bookmark icon: courses the learner bookmarked.
   static const String courseBookmarks = '/my-courses/bookmarks';
 
+  /// Profile → Downloads: videos and PDFs kept inside the app.
+  static const String downloads = '/downloads';
+
   static const String notFound = '/404';
 }

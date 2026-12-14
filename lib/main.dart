@@ -29,6 +29,7 @@ import 'core/session/session_watchdog.dart';
 import 'core/storage/secure_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/bloc/theme_cubit.dart';
+import 'features/downloads/data/services/offline_library.dart';
 import 'features/store/presentation/bloc/store_cart_cubit.dart';
 import 'features/news/presentation/bloc/news_home_cubit.dart';
 import 'core/wallpaper/wallpaper_cubit.dart';
@@ -226,6 +227,8 @@ void main() {
       unawaited(_safeInit('recent-courses', () => sl<RecentCoursesStore>().init()));
       unawaited(_safeInit('recent-videos', () => sl<RecentVideosStore>().init()));
       unawaited(_safeInit('course-bookmarks', () => sl<CourseBookmarkStore>().init()));
+      // Resumes unfinished downloads and drops ones no longer allowed.
+      unawaited(_safeInit('offline-library', () => sl<OfflineLibrary>().init(), timeout: null));
 
       await _safeInit(
         'orientation',

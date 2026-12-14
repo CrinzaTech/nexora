@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 import 'package:nexora/core/error/failures.dart';
+import 'package:nexora/features/downloads/data/services/offline_library.dart';
 import 'package:nexora/features/profile/domain/usecases/delete_account_usecase.dart';
 import 'package:nexora/features/profile/presentation/widgets/wallpaper_tile.dart';
 import 'package:nexora/features/profile/presentation/widgets/delete_account_dialog.dart';
@@ -417,6 +418,7 @@ class _ProfilePageState extends State<ProfilePage>
       await sl<RecentVideosStore>().clearForLogout();
       await sl<CourseBookmarkStore>().clearForLogout();
     }
+    await sl<OfflineLibrary>().clearForLogout();
     if (!deleted) {
       // Skipped after a deletion request: the server already revoked the
       // refresh-token family as part of filing it, so this would be a
@@ -677,15 +679,12 @@ class _ProfilePageState extends State<ProfilePage>
                                       context.push(AppRoutes.certificates),
                                 ),
                                 // Offline downloads moved here from the Home
-                                // discover row. No screen behind it yet.
+                                // discover row.
                                 CustomProfileListTileWidget(
                                   title: "Downloads",
                                   leadingIconData: Icons.download_outlined,
-                                  onTap: () => CustomSnackbar.info(
-                                    context,
-                                    title: 'Downloads',
-                                    message: 'Coming soon',
-                                  ),
+                                  onTap: () =>
+                                      context.push(AppRoutes.downloads),
                                 ),
                               ],
                             ),

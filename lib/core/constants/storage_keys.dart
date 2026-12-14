@@ -30,6 +30,13 @@ class StorageKeys {
   static const String profileComplete = 'profile_complete';
 
   // ============================================================
+  // Offline downloads
+  // ============================================================
+  /// Base64 AES key every in-app download on this device is encrypted
+  /// with. Deleted on logout together with the files.
+  static const String offlineFileKey = 'offline_file_key';
+
+  // ============================================================
   // Appearance
   // ============================================================
   /// Persisted light/dark preference — one of `light`, `dark`, or

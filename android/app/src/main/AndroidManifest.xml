@@ -2,7 +2,8 @@
     <application
         android:label="Minerva Academy"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security_config">
         <!-- android:name is fully qualified on purpose. A leading "." would be
              resolved against android.namespace in build.gradle.kts, and the
              white-label rename scripts rewrote that namespace without moving

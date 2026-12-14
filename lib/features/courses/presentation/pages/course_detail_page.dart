@@ -37,6 +37,7 @@ import 'package:shimmer/shimmer.dart';
 
 import '../widgets/view_demo_buy_now_row_widget.dart';
 import 'package:nexora/features/courses/presentation/widgets/course_cover.dart';
+import 'package:nexora/features/downloads/data/services/offline_library.dart';
 import 'package:nexora/core/widgets/whole_image.dart';
 
 /// Course Detail Screen — loads full course data from `/api/v1/course/{courseId}`.
@@ -354,6 +355,7 @@ class _CourseDetailViewState extends State<_CourseDetailView>
               // My Courses → Recent: only the learner's own courses.
               if (course.coursePurchasedId > 0 && !course.isFreeContent) {
                 sl<RecentCoursesStore>().recordOpened(course.courseId);
+                sl<OfflineLibrary>().noteCourse(course.courseId, course.courseTitle);
               }
             },
             orElse: () {},

@@ -44,8 +44,15 @@
 		</array>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>NSAppTransportSecurity</key>
+		<dict>
+			<key>NSAllowsLocalNetworking</key>
+			<true/>
+		</dict>
 		<key>NSCameraUsageDescription</key>
 		<string>We need access to your camera to take a profile picture or a photo for your app background.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>Your location is used only when you tap “Use my current location” in the store, to fill in your delivery address. It is never tracked in the background.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Your location is used only when you tap “Use my current location” in the store, to fill in your delivery address.</string>
 		<key>NSMicrophoneUsageDescription</key>

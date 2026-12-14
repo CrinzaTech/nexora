@@ -14,6 +14,8 @@ import 'package:nexora/core/widgets/custom_appbar_widget.dart';
 import 'package:nexora/core/widgets/moving_watermark.dart';
 import 'package:nexora/features/courses/domain/usecases/get_live_class_recording_usecase.dart';
 import 'package:nexora/features/courses/presentation/widgets/custom_youtube_player.dart';
+import 'package:nexora/features/downloads/data/services/offline_library.dart';
+import 'package:nexora/features/downloads/data/services/offline_media_server.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pod_player/pod_player.dart';
@@ -75,6 +77,9 @@ class VideoPlayerPage extends StatefulWidget {
   /// Only a hint: the loaded video's own shape always decides.
   final bool openAsReel;
 
+  /// An in-app download to play instead of [url].
+  final String? offlineId;
+
   const VideoPlayerPage({
     super.key,
     required this.title,
@@ -84,6 +89,7 @@ class VideoPlayerPage extends StatefulWidget {
     this.activateWatermark = false,
     this.liveRoomId,
     this.openAsReel = false,
+    this.offlineId,
   });
 
   @override
@@ -153,6 +159,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
 
   void _saveRecent(Duration position, Duration duration, {bool force = false}) {
     if (!_trackingEnabled) return;
+    // Opened from Downloads: there is no link for Recent to reopen.
+    if (_isOffline && !widget.url.startsWith('http')) return;
     // The store ignores the first few seconds anyway. Leaving the throttle
     // unstamped here means the first real save lands as soon as playback
     // passes that point, not up to [_recentEvery] later.
@@ -261,6 +269,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
 
   bool get _isLiveRecording => (widget.liveRoomId ?? '').isNotEmpty;
 
+  bool get _isOffline => widget.offlineId != null;
+
+  /// Decrypts the downloaded video for the player while this page is open.
+  OfflineMediaServer? _mediaServer;
+
   /// A mid-playback error is reported once per controller, not on every
   /// listener tick while the player sits in its error state.
   bool _playbackErrorReported = false;
@@ -364,6 +377,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     _playerReady = false;
     _playbackErrorReported = false;
     dead?.dispose();
+    _mediaServer?.stop();
+    _mediaServer = null;
   }
 
   @override
@@ -381,7 +396,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       _completionFired = true;
     }
 
-    _isYoutube = _isYoutubeUrl(_effectiveUrl);
+    _isYoutube = !_isOffline && _isYoutubeUrl(_effectiveUrl);
     if (_isYoutube) {
       _initYoutube();
     } else {
@@ -539,7 +554,22 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
   // ───────────────────────── pod_player branch ──────────────────────
 
   Future<void> _initPlayer() async {
-    final url = _effectiveUrl;
+    var url = _effectiveUrl;
+    if (_isOffline) {
+      try {
+        final server = await sl<OfflineLibrary>().openVideo(widget.offlineId!);
+        if (!mounted) return server.stop();
+        _mediaServer = server;
+        url = server.url;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _error = e is OfflineException ? e.message : _offlineOpenError;
+          _isLoading = false;
+        });
+        return;
+      }
+    }
 
     final playFrom = _isGoogleDriveUrl(url)
         ? PlayVideoFrom.network(_getGoogleDriveDirectUrl(url))
@@ -596,6 +626,16 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
           },
           orElse: () {},
         );
+        // Without internet the profile never loads, and the watermark must
+        // not come out blank.
+        final library = sl<OfflineLibrary>();
+        if (_userName.isEmpty && _phoneNumber.isEmpty) {
+          final (name, phone) = library.viewer;
+          _userName = name;
+          _phoneNumber = phone;
+        } else {
+          library.rememberViewer(_userName, _phoneNumber);
+        }
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _showWatermarkOverlay();
@@ -613,7 +653,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
         e,
         st,
       );
-      if (_isTransientMediaError(e) &&
+      // Offline, the source is this app: iOS closes the local server's
+      // socket in the background, and a rebuild opens a new one.
+      if ((_isOffline || _isTransientMediaError(e)) &&
           _autoRecoveries < _kMaxAutoRecoveries &&
           mounted) {
         await _autoRecover(_resumeAt ?? _lastGoodPosition);
@@ -633,7 +675,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       }
       if (mounted) {
         setState(() {
-          _error = _isNoInternetError(e)
+          _error = _isOffline
+              ? _offlineOpenError
+              : _isNoInternetError(e)
               ? 'No internet connection.\nCheck your connection and tap Retry.'
               : 'Failed to load video';
           _isLoading = false;
@@ -641,6 +685,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       }
     }
   }
+
+  static const String _offlineOpenError =
+      'This download could not be opened.\nRemove it and download it again.';
 
   static final RegExp _noInternetError = RegExp(
     r'UnknownHostException|Unable to resolve host|EAI_NODATA|'
@@ -757,7 +804,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
         '$description '
         '(at ${_lastGoodPosition.inSeconds}s of ${value.duration.inSeconds}s)',
       );
-      if (_isTransientMediaError(description) &&
+      if ((_isOffline || _isTransientMediaError(description)) &&
           _autoRecoveries < _kMaxAutoRecoveries) {
         // Not inline: we are inside the old controller's notifyListeners(),
         // and disposing a ChangeNotifier during its own notification throws.
@@ -873,6 +920,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       }
       controller.dispose();
     }
+    _mediaServer?.stop();
     // Reset System UI overlays + orientation when leaving. Both players
     // change them: pod_player's fullscreen toggle, and the YouTube branch's
     // orientation unlock plus YoutubePlayerBuilder's immersive-sticky mode.

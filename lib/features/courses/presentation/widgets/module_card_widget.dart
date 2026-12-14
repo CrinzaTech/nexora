@@ -18,6 +18,9 @@ import 'package:nexora/features/courses/data/services/live_status_probe.dart';
 import 'package:nexora/features/courses/domain/usecases/get_live_class_recording_usecase.dart';
 import 'package:nexora/features/courses/presentation/folder_navigation_cache.dart';
 import 'package:nexora/features/courses/presentation/widgets/scheduled_content_dialog.dart';
+import 'package:nexora/features/downloads/data/services/offline_library.dart';
+import 'package:nexora/features/downloads/presentation/open_download.dart';
+import 'package:nexora/features/downloads/presentation/widgets/download_button.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -207,6 +210,18 @@ class ModuleCard extends StatelessWidget {
               coursePurchasedId: coursePurchasedId,
               nodeId: module.nodeId,
             );
+          }
+
+          // Already downloaded: open the copy on the phone, which costs no
+          // data and works offline. Anything wrong with it (access ended,
+          // still downloading) falls through to the normal online viewer.
+          final library = sl<OfflineLibrary>();
+          final saved = library.itemFor(courseId, module.nodeId);
+          if (saved != null &&
+              saved.isDone &&
+              library.blockedReason(saved) == null) {
+            openDownload(context, saved, onlineUrl: module.primaryUrl);
+            return;
           }
 
           if (module.isFolder) {
@@ -525,7 +540,13 @@ class ModuleCard extends StatelessWidget {
             ],
           ],
         ),
-        trailing: _getTrailing(module, offAir: module.isLiveClass && _offAir),
+        trailing: module.canDownload
+            ? DownloadButton(
+                module: module,
+                courseId: courseId,
+                activateWatermark: activateWatermark,
+              )
+            : _getTrailing(module, offAir: module.isLiveClass && _offAir),
       ),
     );
   }

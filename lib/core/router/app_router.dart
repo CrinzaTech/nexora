@@ -2,6 +2,7 @@ import 'package:nexora/features/home_live/presentation/pages/live_events_page.da
 import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/features/course_performance/presentation/pages/course_performance_page.dart';
 import 'package:nexora/core/widgets/splash_screen.dart';
+import 'package:nexora/features/downloads/presentation/pages/downloads_page.dart';
 import 'package:nexora/features/auth/presentation/pages/login_page.dart';
 import 'package:nexora/features/auth/presentation/pages/org_code_page.dart';
 import 'package:nexora/features/auth/presentation/pages/otp_page.dart';
@@ -374,6 +375,11 @@ class AppRouter {
         },
       ),
       GoRoute(
+        path: AppRoutes.downloads,
+        name: 'downloads',
+        builder: (context, state) => const DownloadsPage(),
+      ),
+      GoRoute(
         path: AppRoutes.pdfViewer,
         name: 'pdf-viewer',
         builder: (context, state) {
@@ -407,6 +413,7 @@ class AppRouter {
             showActions: showActions,
             coursePurchasedId: coursePurchasedId,
             nodeId: nodeId,
+            offlineId: state.uri.queryParameters['offlineId'],
           );
         },
       ),
@@ -500,6 +507,7 @@ class AppRouter {
             activateWatermark: activateWatermark,
             liveRoomId: (liveRoomId ?? '').isEmpty ? null : liveRoomId,
             openAsReel: state.uri.queryParameters['reel'] == 'true',
+            offlineId: state.uri.queryParameters['offlineId'],
           );
         },
       ),

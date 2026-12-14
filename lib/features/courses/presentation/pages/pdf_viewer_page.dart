@@ -3,6 +3,8 @@ import 'package:nexora/core/services/content_completion_service.dart';
 import 'package:nexora/core/theme/app_colors.dart';
 import 'package:nexora/core/theme/screen.dart';
 import 'package:nexora/core/widgets/custom_appbar_widget.dart';
+import 'package:nexora/features/downloads/data/services/offline_library.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:syncfusion_flutter_core/theme.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
@@ -20,6 +22,9 @@ class PdfViewerPage extends StatefulWidget {
   final int coursePurchasedId;
   final String nodeId;
 
+  /// An in-app download to show instead of [url].
+  final String? offlineId;
+
   const PdfViewerPage({
     super.key,
     required this.title,
@@ -27,6 +32,7 @@ class PdfViewerPage extends StatefulWidget {
     this.showActions = true,
     this.coursePurchasedId = 0,
     this.nodeId = '',
+    this.offlineId,
   });
 
   @override
@@ -35,6 +41,10 @@ class PdfViewerPage extends StatefulWidget {
 
 class _PdfViewerPageState extends State<PdfViewerPage> {
   final PdfViewerController _controller = PdfViewerController();
+
+  late final Future<Uint8List>? _offlineBytes = widget.offlineId == null
+      ? null
+      : sl<OfflineLibrary>().readPdf(widget.offlineId!);
 
   bool get _trackingEnabled =>
       widget.coursePurchasedId != 0 && widget.nodeId.isNotEmpty;
@@ -78,18 +88,53 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
       // with the same neutral grey as the scaffold.
       body: SfPdfViewerTheme(
         data: SfPdfViewerThemeData(backgroundColor: AppColors.grey100),
-        child: SfPdfViewer.network(
-          widget.url,
-          controller: _controller,
-          canShowScrollHead: false,
-          // Continuous pages, scrolled top-to-bottom (not swiped
-          // sideways one page at a time); pinch/double-tap zoom stays.
-          pageLayoutMode: PdfPageLayoutMode.continuous,
-          scrollDirection: PdfScrollDirection.vertical,
-          initialZoomLevel: 1.0,
-          maxZoomLevel: 4.0,
-          enableDoubleTapZooming: true,
-        ),
+        // Continuous pages, scrolled top-to-bottom (not swiped sideways
+        // one page at a time); pinch/double-tap zoom stays.
+        child: _offlineBytes != null
+            ? FutureBuilder<Uint8List>(
+                future: _offlineBytes,
+                builder: (context, snapshot) {
+                  final error = snapshot.error;
+                  if (error != null) {
+                    return Center(
+                      child: Padding(
+                        padding: Screen.getPadding(horizontal: 24),
+                        child: Text(
+                          error is OfflineException
+                              ? error.message
+                              : 'This download could not be opened. '
+                                    'Remove it and download it again.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    );
+                  }
+                  final bytes = snapshot.data;
+                  if (bytes == null) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return SfPdfViewer.memory(
+                    bytes,
+                    controller: _controller,
+                    canShowScrollHead: false,
+                    pageLayoutMode: PdfPageLayoutMode.continuous,
+                    scrollDirection: PdfScrollDirection.vertical,
+                    initialZoomLevel: 1.0,
+                    maxZoomLevel: 4.0,
+                    enableDoubleTapZooming: true,
+                  );
+                },
+              )
+            : SfPdfViewer.network(
+                widget.url,
+                controller: _controller,
+                canShowScrollHead: false,
+                pageLayoutMode: PdfPageLayoutMode.continuous,
+                scrollDirection: PdfScrollDirection.vertical,
+                initialZoomLevel: 1.0,
+                maxZoomLevel: 4.0,
+                enableDoubleTapZooming: true,
+              ),
       ),
     );
   }

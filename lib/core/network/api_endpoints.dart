@@ -115,6 +115,10 @@ class ApiEndpoints {
   static const String coursePerformanceAccess = '/api/v1/course/performance/access';
   static const String contentTap = '/api/v1/course/content-tap';
 
+  /// What the learner may still keep offline (see OfflineLibrary). Query:
+  /// `courseIds`, comma-separated, at most 20.
+  static const String courseOfflineAccess = '/api/v1/course/offline-access';
+
   /// Batched video watch-time heartbeats (see WatchTimeService).
   static const String courseWatchProgress = '/api/v1/course/watch-progress';
   static const String transactionHistory = '/api/v1/course/transaction-history';

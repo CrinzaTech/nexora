@@ -99,6 +99,8 @@ dependencies:
   file_picker: ^8.1.4
   image_picker: ^1.1.2
   path_provider: ^2.1.5
+  # AES for in-app downloads (features/downloads).
+  pointycastle: ^4.0.0
   syncfusion_flutter_core: ^33.1.47
   syncfusion_flutter_pdfviewer: ^33.1.47
   video_player: ^2.10.1

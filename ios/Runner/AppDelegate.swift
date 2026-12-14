@@ -52,6 +52,30 @@ import UserNotifications
       self?.refreshOverlay()
       result(nil)
     }
+
+    // In-app downloads can be gigabytes; Apple requires such files to be
+    // kept out of iCloud / iTunes backups.
+    let offlineChannel = FlutterMethodChannel(
+      name: "crinza/offline_storage",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    offlineChannel.setMethodCallHandler { call, result in
+      guard call.method == "excludeFromBackup",
+        let path = (call.arguments as? [String: Any])?["path"] as? String
+      else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      var url = URL(fileURLWithPath: path, isDirectory: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      do {
+        try url.setResourceValues(values)
+        result(nil)
+      } catch {
+        result(FlutterError(code: "backup", message: error.localizedDescription, details: nil))
+      }
+    }
   }
 
   override func application(

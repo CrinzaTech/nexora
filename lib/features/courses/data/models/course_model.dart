@@ -648,6 +648,13 @@ class CourseContent {
   /// screen itself still decides the real mode from its own gate call.
   final ExamNodeKind examKind;
 
+  /// Uploaded videos and PDFs: the educator allows keeping this inside the
+  /// app for offline use. Decided by the server for this learner.
+  final bool offlineDownload;
+
+  /// Uploaded PDFs: the educator allows saving this to the phone itself.
+  final bool deviceDownload;
+
   const CourseContent({
     required this.nodeId,
     required this.nodeName,
@@ -664,7 +671,15 @@ class CourseContent {
     this.recordingStatus,
     this.folderPath,
     this.examKind = ExamNodeKind.exam,
+    this.offlineDownload = false,
+    this.deviceDownload = false,
   });
+
+  bool get canDownload =>
+      (offlineDownload || deviceDownload) &&
+      !isLocked &&
+      !isScheduleLocked &&
+      (url ?? '').isNotEmpty;
 
   bool get isFolder => type == CourseContentType.folder;
 
@@ -853,6 +868,8 @@ class CourseContent {
       recordingStatus: json['recordingStatus'] as String?,
       folderPath: json['folderPath'] as String?,
       examKind: ExamNodeKind.fromJson(json),
+      offlineDownload: json['offlineDownload'] == true,
+      deviceDownload: json['deviceDownload'] == true,
     );
   }
 }
