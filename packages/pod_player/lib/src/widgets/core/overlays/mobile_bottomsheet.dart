@@ -232,30 +232,34 @@ class _MobileOverlayBottomControlles extends StatelessWidget {
                 },
               ),
               const Spacer(),
-              MaterialIconButton(
-                toolTipMesg: podCtr.isFullScreen
-                    ? podCtr.podPlayerLabels.exitFullScreen ??
-                        'Exit full screen${kIsWeb ? ' (f)' : ''}'
-                    : podCtr.podPlayerLabels.fullscreen ??
-                        'Fullscreen${kIsWeb ? ' (f)' : ''}',
-                color: itemColor,
-                onPressed: () {
-                  if (podCtr.isOverlayVisible) {
-                    if (podCtr.isFullScreen) {
-                      podCtr.disableFullScreen(context, tag);
+              // Keeps the row as tall as it is with the button.
+              if (!podCtr.showFullScreenButton)
+                const SizedBox(height: 40)
+              else
+                MaterialIconButton(
+                  toolTipMesg: podCtr.isFullScreen
+                      ? podCtr.podPlayerLabels.exitFullScreen ??
+                          'Exit full screen${kIsWeb ? ' (f)' : ''}'
+                      : podCtr.podPlayerLabels.fullscreen ??
+                          'Fullscreen${kIsWeb ? ' (f)' : ''}',
+                  color: itemColor,
+                  onPressed: () {
+                    if (podCtr.isOverlayVisible) {
+                      if (podCtr.isFullScreen) {
+                        podCtr.disableFullScreen(context, tag);
+                      } else {
+                        podCtr.enableFullScreen(tag);
+                      }
                     } else {
-                      podCtr.enableFullScreen(tag);
+                      podCtr.toggleVideoOverlay();
                     }
-                  } else {
-                    podCtr.toggleVideoOverlay();
-                  }
-                },
-                child: Icon(
-                  podCtr.isFullScreen
-                      ? Icons.fullscreen_exit
-                      : Icons.fullscreen,
+                  },
+                  child: Icon(
+                    podCtr.isFullScreen
+                        ? Icons.fullscreen_exit
+                        : Icons.fullscreen,
+                  ),
                 ),
-              ),
             ],
           ),
           GetBuilder<PodGetXVideoController>(

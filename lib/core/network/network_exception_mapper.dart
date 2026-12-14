@@ -23,6 +23,15 @@ Failure mapDioExceptionToFailure(DioException e) {
       // Terms & Conditions refusals come back as 400 with a `status`.
       // Surfaced as 428 so checkout code can tell them apart from a
       // real payment problem without parsing the message.
+      // A premium report the learner's institute has not unlocked: 403
+      // with `status: PREMIUM_LOCKED`. Surfaced as 402 so the report page
+      // shows its premium lock screen instead of a plain error.
+      if (_hasStatus(e.response, 'PREMIUM_LOCKED')) {
+        return Failure.server(
+          message: message,
+          statusCode: premiumLockedStatusCode,
+        );
+      }
       if (_isTermsRefusal(e.response)) {
         return Failure.server(
           message: message,
@@ -42,6 +51,16 @@ Failure mapDioExceptionToFailure(DioException e) {
 /// Pseudo status for a create-order refused over Terms & Conditions
 /// (`TERMS_REQUIRED` / `TERMS_CHANGED`). Never sent by the server itself.
 const int termsRefusedStatusCode = 428;
+
+/// Pseudo status for a premium feature the institute has not unlocked
+/// (`PREMIUM_LOCKED`). Never sent by the server itself.
+const int premiumLockedStatusCode = 402;
+
+bool _hasStatus(Response? response, String value) {
+  final data = response?.data;
+  if (data is! Map) return false;
+  return (data['status'] ?? data['Status']) == value;
+}
 
 bool _isTermsRefusal(Response? response) {
   final data = response?.data;

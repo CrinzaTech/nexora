@@ -91,5 +91,28 @@ class CourseDetailCubit extends SafeCubit<CourseDetailState> {
     }
   }
 
+  /// Pull-to-refresh: re-fetches the course without going through
+  /// `loading`, so the page (and the tab the learner is on) stays put and
+  /// only the data changes. On failure the current data stays on screen
+  /// and the message is returned for the page to show; null on success.
+  Future<String?> refresh({required bool freeContent}) async {
+    final courseId = _lastLoadedCourseId;
+    if (!freeContent && courseId == null) return null;
+    final result = freeContent
+        ? await getFreeContentUseCase()
+        : await getCourseDetailUseCase(courseId: courseId!);
+    return result.fold(
+      (failure) {
+        // Nothing on screen yet (the first load failed): show the error.
+        if (state is! _Loaded) emit(CourseDetailState.error(failure.message));
+        return failure.message;
+      },
+      (course) {
+        emit(CourseDetailState.loaded(course));
+        return null;
+      },
+    );
+  }
+
   void reset() => emit(const CourseDetailState.initial());
 }

@@ -610,6 +610,12 @@ class CourseContent {
   // Kept as named getters below for call-site compat.
   final String? url;
   final int? durationSeconds;
+
+  /// Uploaded videos only: the picture size the admin panel read at upload.
+  /// Null on older videos and on formats the browser could not open, so it
+  /// is only a hint — the player checks the real video once it loads.
+  final int? videoWidth;
+  final int? videoHeight;
   final List<CourseContent> children;
 
   /// Scheduled start time for time-bound nodes (live sessions, scheduled
@@ -650,6 +656,8 @@ class CourseContent {
     this.isVisible = true,
     this.url,
     this.durationSeconds,
+    this.videoWidth,
+    this.videoHeight,
     this.children = const [],
     this.startDateTime,
     this.liveStatus,
@@ -659,6 +667,12 @@ class CourseContent {
   });
 
   bool get isFolder => type == CourseContentType.folder;
+
+  /// Known to be a vertical ("reel") video before it is opened.
+  bool get isReelVideo =>
+      type == CourseContentType.video &&
+      (videoWidth ?? 0) > 0 &&
+      (videoHeight ?? 0) > videoWidth!;
   bool get isLiveClass => type == CourseContentType.liveClass;
 
   // ── Live-class time state ──────────────────────────────────────────
@@ -824,6 +838,8 @@ class CourseContent {
       isVisible: json['isVisible'] as bool? ?? true,
       url: url,
       durationSeconds: (json['durationSeconds'] as num?)?.toInt(),
+      videoWidth: (json['videoWidth'] as num?)?.toInt(),
+      videoHeight: (json['videoHeight'] as num?)?.toInt(),
       // Backend sends `children: null` for leaf nodes; default to an
       // empty list so callers can iterate without a null-check.
       children: (json['children'] as List<dynamic>? ?? const [])

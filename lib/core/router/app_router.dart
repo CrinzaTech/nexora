@@ -1,5 +1,6 @@
 import 'package:nexora/features/home_live/presentation/pages/live_events_page.dart';
 import 'package:nexora/core/config/di/dependency_injection.dart';
+import 'package:nexora/features/course_performance/presentation/pages/course_performance_page.dart';
 import 'package:nexora/core/widgets/splash_screen.dart';
 import 'package:nexora/features/auth/presentation/pages/login_page.dart';
 import 'package:nexora/features/auth/presentation/pages/org_code_page.dart';
@@ -40,6 +41,7 @@ import 'package:nexora/features/profile/presentation/pages/profile_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nexora/features/courses/presentation/pages/my_courses_page.dart';
 
 import 'package:nexora/features/transaction/presentation/pages/transaction_history_page.dart';
 import 'package:nexora/features/certificate/data/models/completed_course_model.dart';
@@ -464,6 +466,11 @@ class AppRouter {
         },
       ),
       GoRoute(
+        path: AppRoutes.courseBookmarks,
+        name: 'course-bookmarks',
+        builder: (context, state) => const BookmarkedCoursesPage(),
+      ),
+      GoRoute(
         path: AppRoutes.videoPlayer,
         name: 'video-player',
         builder: (context, state) {
@@ -492,6 +499,7 @@ class AppRouter {
             nodeId: nodeId,
             activateWatermark: activateWatermark,
             liveRoomId: (liveRoomId ?? '').isEmpty ? null : liveRoomId,
+            openAsReel: state.uri.queryParameters['reel'] == 'true',
           );
         },
       ),
@@ -644,6 +652,15 @@ class AppRouter {
         path: AppRoutes.myBookings,
         name: 'my-bookings',
         builder: (context, state) => const MyBookingsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.coursePerformance,
+        name: 'course-performance',
+        builder: (context, state) => CoursePerformancePage(
+          courseId:
+              int.tryParse(state.uri.queryParameters['courseId'] ?? '') ?? 0,
+          courseTitle: state.uri.queryParameters['title'] ?? '',
+        ),
       ),
       GoRoute(
         path: AppRoutes.certificates,

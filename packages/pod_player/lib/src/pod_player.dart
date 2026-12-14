@@ -35,6 +35,10 @@ class PodVideoPlayer extends StatefulWidget {
   final double frameAspectRatio;
   final double videoAspectRatio;
   final bool alwaysShowProgressBar;
+
+  /// Crinza patch: hides the fullscreen button of the mobile overlay, for a
+  /// page that already fills the screen (vertical "reel" videos).
+  final bool showFullScreenButton;
   final bool matchVideoAspectRatioToFrame;
   final bool matchFrameAspectRatioToVideo;
   final PodProgressBarConfig podProgressBarConfig;
@@ -61,6 +65,7 @@ class PodVideoPlayer extends StatefulWidget {
     this.frameAspectRatio = 16 / 9,
     this.videoAspectRatio = 16 / 9,
     this.alwaysShowProgressBar = true,
+    this.showFullScreenButton = true,
     this.podProgressBarConfig = const PodProgressBarConfig(),
     this.podPlayerLabels = const PodPlayerLabels(),
     this.overlayBuilder,
@@ -85,6 +90,7 @@ class PodVideoPlayer extends StatefulWidget {
       ///add to ui controller
       ..podPlayerLabels = podPlayerLabels
       ..alwaysShowProgressBar = alwaysShowProgressBar
+      ..showFullScreenButton = showFullScreenButton
       ..podProgressBarConfig = podProgressBarConfig
       ..overlayBuilder = overlayBuilder
       ..videoTitle = videoTitle

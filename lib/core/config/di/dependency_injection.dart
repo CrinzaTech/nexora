@@ -174,6 +174,13 @@ import 'package:nexora/features/bundles/domain/usecases/bundle_usecases.dart';
 import 'package:nexora/features/bundles/presentation/bloc/bundle_checkout_cubit.dart';
 import 'package:nexora/features/bundles/presentation/bloc/bundle_detail_cubit.dart';
 import 'package:nexora/features/bundles/presentation/bloc/bundles_cubit.dart';
+import 'package:nexora/core/services/watch_time_service.dart';
+import 'package:nexora/core/services/video_resume_store.dart';
+import 'package:nexora/core/services/recent_courses_store.dart';
+import 'package:nexora/core/services/recent_videos_store.dart';
+import 'package:nexora/core/services/course_bookmark_store.dart';
+import 'package:nexora/features/course_performance/data/course_performance_repository.dart';
+import 'package:nexora/features/course_performance/presentation/cubit/course_performance_cubit.dart';
 
 /// Global service locator instance
 final sl = GetIt.instance;
@@ -247,6 +254,15 @@ Future<void> setupLocator() async {
   // Singleton — owns a session-level dedup cache so back-to-back triggers
   // (replay, seek-back, hot-reload) on the same node don't re-POST.
   sl.registerLazySingleton(() => ContentCompletionService(sl()));
+
+  // Course performance: video watch-time queue + the report screen.
+  sl.registerLazySingleton(() => WatchTimeService(sl<Dio>()));
+  sl.registerLazySingleton(() => VideoResumeStore());
+  sl.registerLazySingleton(() => RecentCoursesStore());
+  sl.registerLazySingleton(() => RecentVideosStore());
+  sl.registerLazySingleton(() => CourseBookmarkStore());
+  sl.registerLazySingleton(() => CoursePerformanceRepository(sl<Dio>()));
+  sl.registerFactory(() => CoursePerformanceCubit(sl<CoursePerformanceRepository>()));
   sl.registerLazySingleton(() => GetLiveClassPlaybackUseCase(sl()));
   sl.registerLazySingleton(() => GetLiveClassRecordingUseCase(sl()));
   sl.registerLazySingleton(() => GetStreamTokenUseCase(sl()));

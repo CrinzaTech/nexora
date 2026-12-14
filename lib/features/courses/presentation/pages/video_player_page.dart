@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/services/content_completion_service.dart';
 import 'package:nexora/core/services/video_error_reporter.dart';
+import 'package:nexora/core/services/recent_videos_store.dart';
+import 'package:nexora/core/services/video_resume_store.dart';
+import 'package:nexora/core/services/watch_time_service.dart';
 import 'package:nexora/core/theme/app_colors.dart';
 import 'package:nexora/core/theme/app_sizes.dart';
 import 'package:nexora/core/theme/app_typography.dart';
@@ -65,6 +70,11 @@ class VideoPlayerPage extends StatefulWidget {
   /// a dead link.
   final String? liveRoomId;
 
+  /// The admin panel already knows this video is vertical, so the page opens
+  /// in the reel layout instead of switching to it once the video loads.
+  /// Only a hint: the loaded video's own shape always decides.
+  final bool openAsReel;
+
   const VideoPlayerPage({
     super.key,
     required this.title,
@@ -73,13 +83,15 @@ class VideoPlayerPage extends StatefulWidget {
     this.nodeId = '',
     this.activateWatermark = false,
     this.liveRoomId,
+    this.openAsReel = false,
   });
 
   @override
   State<VideoPlayerPage> createState() => _VideoPlayerPageState();
 }
 
-class _VideoPlayerPageState extends State<VideoPlayerPage> {
+class _VideoPlayerPageState extends State<VideoPlayerPage>
+    with WidgetsBindingObserver {
   PodPlayerController? _controller;
   bool _isLoading = true;
   String? _error;
@@ -99,12 +111,111 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   bool get _trackingEnabled =>
       widget.coursePurchasedId > 0 && widget.nodeId.isNotEmpty;
 
+  /// Real watch seconds for the course performance report. Unlike the
+  /// completion listener it never detaches: minutes keep counting after
+  /// the 75% mark, and on rewatches.
+  late final WatchTimeTracker _watchTracker = WatchTimeTracker(
+    sl<WatchTimeService>(),
+    coursePurchasedId: widget.coursePurchasedId,
+    nodeId: widget.nodeId,
+  );
+
+  /// Where the learner left this video last time, on this device.
+  final VideoResumeStore _resume = sl<VideoResumeStore>();
+  late final String _resumeKey = VideoResumeStore.keyFor(
+    coursePurchasedId: widget.coursePurchasedId,
+    nodeId: widget.nodeId,
+    liveRoomId: widget.liveRoomId,
+    url: widget.url,
+  );
+
+  /// The saved position is applied once, on the first successful open.
+  /// Auto-recovery after a decoder error resumes from its own position.
+  bool _resumeChecked = false;
+
+  /// YouTube branch: start point for the IFrame player, and whether the
+  /// lookup has finished (the player is built only after it has).
+  Duration? _youtubeStartAt;
+  bool _youtubeResumeReady = false;
+
+  /// Last position the YouTube player reported, saved again on close.
+  Duration _ytPosition = Duration.zero;
+  Duration _ytDuration = Duration.zero;
+
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _resumeSnack;
+
+  /// Course page → Recent tab. Saved while the video plays (at most every
+  /// [_recentEvery]), when the app goes to the background, and on close, so
+  /// a video still lands in Recent when the app is swiped away or killed
+  /// mid-video instead of only after a normal back press.
+  static const Duration _recentEvery = Duration(seconds: 15);
+  DateTime? _recentSavedAt;
+
+  void _saveRecent(Duration position, Duration duration, {bool force = false}) {
+    if (!_trackingEnabled) return;
+    // The store ignores the first few seconds anyway. Leaving the throttle
+    // unstamped here means the first real save lands as soon as playback
+    // passes that point, not up to [_recentEvery] later.
+    if (!force && position < RecentVideosStore.minPosition) return;
+    final now = DateTime.now();
+    if (!force && _recentSavedAt != null && now.difference(_recentSavedAt!) < _recentEvery) {
+      return;
+    }
+    _recentSavedAt = now;
+    unawaited(sl<RecentVideosStore>().recordWatched(
+      coursePurchasedId: widget.coursePurchasedId,
+      nodeId: widget.nodeId,
+      title: widget.title,
+      url: widget.url,
+      activateWatermark: widget.activateWatermark,
+      liveRoomId: widget.liveRoomId,
+      position: position,
+      duration: duration,
+    ));
+  }
+
+  /// Last position and length the active player reported, or null when
+  /// nothing has played yet.
+  (Duration, Duration)? _currentProgress() {
+    if (_isYoutube) {
+      return _ytDuration > Duration.zero || _ytPosition > Duration.zero ? (_ytPosition, _ytDuration) : null;
+    }
+    final pod = _controller;
+    if (pod == null || !_playerReady) return _lastPodProgress;
+    return (pod.currentVideoPosition, pod.totalVideoLength);
+  }
+
+  /// Last good position and length from pod_player. Kept so a video that
+  /// failed mid-playback (or is being rebuilt by auto-recovery) still has a
+  /// position to save when the learner backs out.
+  (Duration, Duration)? _lastPodProgress;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      final p = _currentProgress();
+      if (p != null) {
+        _resume.save(_resumeKey, p.$1, p.$2);
+        _saveRecent(p.$1, p.$2, force: true);
+      }
+      unawaited(_resume.flush());
+    }
+  }
+
   final GlobalKey _playerKey = GlobalKey();
   OverlayEntry? _watermarkEntry;
   bool _isFullScreen = false;
   String _userName = '';
   String _phoneNumber = '';
   double _lastAspectRatio = 16 / 9;
+
+  /// Vertical video: the page drops its app bar and plays edge to edge in
+  /// portrait, like a reel. Decided once per load in [_applyVideoShape],
+  /// before the player is on screen, so its subtree never changes parent.
+  bool _isReel = false;
 
   /// Which renderer this page is running. Decided once in [initState] — the
   /// URL never changes for the lifetime of the route.
@@ -258,6 +369,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     debugPrint('Video URL: $_effectiveUrl');
     // Honour the service's session cache — if the same node already
     // completed during this app run, skip the listener altogether.
@@ -273,8 +385,30 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (_isYoutube) {
       _initYoutube();
     } else {
+      _setReel(widget.openAsReel);
       _initPlayer();
     }
+  }
+
+  // ──────────────────────── Reel (vertical video) ───────────────────
+
+  /// Picks the layout from the loaded video. `aspectRatio` already accounts
+  /// for the rotation flag phones put on portrait recordings, and is 1.0
+  /// when the size is unknown, which keeps the normal layout.
+  void _applyVideoShape(PodPlayerController controller) {
+    final ratio = controller.videoPlayerValue?.aspectRatio;
+    if (ratio == null || ratio <= 0) return;
+    _lastAspectRatio = ratio;
+    _setReel(ratio < 1);
+  }
+
+  void _setReel(bool value) {
+    if (_isReel == value) return;
+    _isReel = value;
+    // `dispose` puts edge-to-edge back when the page closes.
+    SystemChrome.setEnabledSystemUIMode(
+      value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
   }
 
   // ───────────────────────── YouTube branch ─────────────────────────
@@ -282,6 +416,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   void _initYoutube() {
     _youtubeId = _youtubeVideoId(_effectiveUrl);
     _isLoading = false;
+    _resumeChecked = true;
+    _resume.resumePointFor(_resumeKey).then((at) {
+      if (!mounted) return;
+      setState(() {
+        _youtubeStartAt = at;
+        _youtubeResumeReady = true;
+      });
+      if (at != null) _showResumedBanner(at);
+    });
 
     // The app is portrait-locked globally in `main.dart`. Lift that for as
     // long as this page is up so a physical rotation reaches the player's
@@ -295,6 +438,12 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   /// renderer: position vs. duration, completion POST the first time the
   /// ratio clears 75%.
   void _onYoutubeProgress(Duration position, Duration duration) {
+    _ytPosition = position;
+    _ytDuration = duration;
+    _resume.save(_resumeKey, position, duration);
+    _saveRecent(position, duration);
+    if (!_trackingEnabled) return;
+    _watchTracker.onPosition(position, duration);
     if (_completionFired) return;
     final total = duration.inMilliseconds;
     if (total <= 0) return;
@@ -405,13 +554,24 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     try {
       await controller.initialise();
       _playerReady = true;
-      final resumeAt = _resumeAt;
+      // Not after a back press during loading: `dispose` has already
+      // restored the system bars.
+      if (mounted) _applyVideoShape(controller);
+      var resumeAt = _resumeAt;
       _resumeAt = null;
+      Duration? resumedFrom;
+      if (resumeAt == null && !_resumeChecked) {
+        _resumeChecked = true;
+        resumedFrom = await _resume.resumePointFor(_resumeKey);
+        resumeAt = resumedFrom;
+      }
       if (resumeAt != null && resumeAt > Duration.zero) {
         await controller.videoSeekTo(resumeAt);
       }
+      if (resumedFrom != null && mounted) _showResumedBanner(resumedFrom);
       if (_trackingEnabled) {
         _controller?.addListener(_onPlaybackTick);
+        _controller?.addListener(_onWatchTick);
       }
       _controller?.addListener(_onControllerUpdate);
       // pod_player attaches listeners asynchronously; an error raised right
@@ -585,6 +745,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (value != null && !value.hasError && value.isInitialized &&
         value.position > Duration.zero) {
       _lastGoodPosition = value.position;
+      _lastPodProgress = (value.position, value.duration);
+      _resume.save(_resumeKey, value.position, value.duration);
+      _saveRecent(value.position, value.duration);
     }
     if (value != null && value.hasError && !_playbackErrorReported) {
       _playbackErrorReported = true;
@@ -633,8 +796,66 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     );
   }
 
+  /// "Resumed from 2:15 · Start over", for a few seconds after the jump.
+  void _showResumedBanner(Duration at) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    _resumeSnack = messenger.showSnackBar(
+      SnackBar(
+        content: Text('Resumed from ${_clock(at)}'),
+        duration: const Duration(seconds: 6),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(label: 'Start over', onPressed: _startOver),
+      ),
+    );
+  }
+
+  void _startOver() {
+    _resume.forget(_resumeKey);
+    if (!mounted) return;
+    if (_isYoutube) {
+      // A fresh IFrame player from 0:00; cheaper than wiring a seek out of it.
+      setState(() {
+        _youtubeStartAt = null;
+        _youtubeAttempt++;
+      });
+    } else if (_playerReady) {
+      _controller?.videoSeekTo(Duration.zero);
+    }
+  }
+
+  static String _clock(Duration d) {
+    final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
+  }
+
+  /// pod_player branch: feeds every position update to [_watchTracker].
+  void _onWatchTick() {
+    final controller = _controller;
+    if (controller == null) return;
+    _watchTracker.onPosition(
+      controller.currentVideoPosition,
+      controller.totalVideoLength,
+    );
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _watchTracker.close();
+    _resumeSnack?.close();
+    // Falls back to the last good position when the player errored out, so
+    // a video that broke mid-way still lands in Recent.
+    final last = _currentProgress();
+    if (last != null) {
+      _resume.save(_resumeKey, last.$1, last.$2);
+      // Course page → Recent tab: kept while unfinished, dropped once
+      // watched to the end. Purchased-course videos only.
+      _saveRecent(last.$1, last.$2, force: true);
+    }
+    unawaited(_resume.flush());
     _watermarkEntry?.remove();
     _watermarkEntry = null;
 
@@ -644,7 +865,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       // see [_playerReady]. `dispose()` itself is synchronous and does not
       // go through the initialisation gate, so it is always safe to call.
       if (_playerReady) {
-        if (_trackingEnabled) controller.removeListener(_onPlaybackTick);
+        if (_trackingEnabled) {
+          controller.removeListener(_onPlaybackTick);
+          controller.removeListener(_onWatchTick);
+        }
         controller.removeListener(_onControllerUpdate);
       }
       controller.dispose();
@@ -723,6 +947,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       if (mounted) _watermarkEntry?.markNeedsBuild();
     });
 
+    if (_isReel) return _buildReelScaffold();
+
     return Scaffold(
       backgroundColor: AppColors.videoPlayerBgColor,
       appBar: CustomAppBar(
@@ -734,6 +960,64 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       body: _buildBody(),
     );
   }
+
+  /// Vertical video over the whole screen, never cropped: a phone taller
+  /// than the video shows black above and below it. The back button stays
+  /// on screen while loading and on errors too.
+  Widget _buildReelScaffold() {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildBody(),
+          Align(
+            alignment: Alignment.topCenter,
+            child: SafeArea(
+              bottom: false,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(
+                      Icons.chevron_left_rounded,
+                      color: Colors.white,
+                      size: 30,
+                      shadows: _reelShadows,
+                    ),
+                  ),
+                  Expanded(
+                    child: IgnorePointer(
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyTextSemiBold.copyWith(
+                          color: Colors.white,
+                          shadows: _reelShadows,
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Clear of the player's own settings button, which sits
+                  // here when the video reaches the top of the screen.
+                  const SizedBox(width: 56),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Keeps the white title readable over a bright video.
+  static const List<Shadow> _reelShadows = [
+    Shadow(color: Colors.black87, blurRadius: 6),
+  ];
 
   Widget _buildYoutubeScaffold(BuildContext context) {
     // In landscape YoutubePlayerBuilder renders the player over the whole
@@ -779,12 +1063,16 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   /// constraint tight, which is what the player card and the control Row's
   /// `Expanded` sized against before; a bare `Center` would loosen it.
   Widget _buildYoutubePlayerBody(bool isLandscape) {
+    if (!_youtubeResumeReady) {
+      return const Center(child: CircularProgressIndicator());
+    }
     final player = CustomYoutubePlayer(
       key: ValueKey(_youtubeAttempt),
       videoUrl: _youtubeId ?? _effectiveUrl,
       autoPlay: true,
       onError: _onYoutubeError,
-      onProgress: _trackingEnabled ? _onYoutubeProgress : null,
+      onProgress: _onYoutubeProgress,
+      startAt: _youtubeStartAt,
     );
 
     if (isLandscape) return player;
@@ -858,8 +1146,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           children: [
             PodVideoPlayer(
               controller: controller,
-              backgroundColor: AppColors.videoPlayerBgColor,
+              backgroundColor: _isReel
+                  ? Colors.black
+                  : AppColors.videoPlayerBgColor,
               matchFrameAspectRatioToVideo: true,
+              // Without this pod_player stretches the picture to 16:9.
+              matchVideoAspectRatioToFrame: _isReel,
+              showFullScreenButton: !_isReel,
               alwaysShowProgressBar: false,
               podProgressBarConfig: PodProgressBarConfig(
                 playingBarColor: AppColors.primary,

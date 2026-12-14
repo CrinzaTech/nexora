@@ -16,6 +16,11 @@ import 'core/router/app_router.dart';
 import 'core/security/security_wrapper.dart';
 import 'core/services/app_link_service.dart';
 import 'core/services/content_completion_service.dart';
+import 'core/services/watch_time_service.dart';
+import 'core/services/video_resume_store.dart';
+import 'core/services/recent_courses_store.dart';
+import 'core/services/recent_videos_store.dart';
+import 'core/services/course_bookmark_store.dart';
 import 'core/services/fcm_service.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/services/notification_router.dart';
@@ -209,6 +214,18 @@ void main() {
           timeout: null,
         ),
       );
+      // Same for video watch time (course performance minutes).
+      unawaited(
+        _safeInit(
+          'watch-time-queue',
+          () => sl<WatchTimeService>().init(),
+          timeout: null,
+        ),
+      );
+      unawaited(_safeInit('video-resume', () => sl<VideoResumeStore>().init()));
+      unawaited(_safeInit('recent-courses', () => sl<RecentCoursesStore>().init()));
+      unawaited(_safeInit('recent-videos', () => sl<RecentVideosStore>().init()));
+      unawaited(_safeInit('course-bookmarks', () => sl<CourseBookmarkStore>().init()));
 
       await _safeInit(
         'orientation',

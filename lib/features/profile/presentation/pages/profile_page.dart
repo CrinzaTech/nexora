@@ -8,6 +8,11 @@ import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/config/payment_policy.dart';
 import 'package:nexora/core/router/app_routes.dart';
 import 'package:nexora/core/services/content_completion_service.dart';
+import 'package:nexora/core/services/watch_time_service.dart';
+import 'package:nexora/core/services/video_resume_store.dart';
+import 'package:nexora/core/services/recent_courses_store.dart';
+import 'package:nexora/core/services/recent_videos_store.dart';
+import 'package:nexora/core/services/course_bookmark_store.dart';
 import 'package:nexora/core/services/org_code_service.dart';
 import 'package:nexora/core/network/token_refresh_service.dart';
 import 'package:nexora/core/session/session_service.dart';
@@ -397,10 +402,20 @@ class _ProfilePageState extends State<ProfilePage>
       // Nothing to drain into — the account is gone. See
       // ContentCompletionService.clearForAccountDeletion.
       await completions.clearForAccountDeletion();
+      await sl<WatchTimeService>().clearForAccountDeletion();
+      await sl<VideoResumeStore>().clearForLogout();
+      await sl<RecentCoursesStore>().clearForLogout();
+      await sl<RecentVideosStore>().clearForLogout();
+      await sl<CourseBookmarkStore>().clearForLogout();
     } else {
       // Drain, then wipe: the queue is device-scoped, so anything left
       // behind would be delivered under the next account's token.
       await completions.clearForLogout();
+      await sl<WatchTimeService>().clearForLogout();
+      await sl<VideoResumeStore>().clearForLogout();
+      await sl<RecentCoursesStore>().clearForLogout();
+      await sl<RecentVideosStore>().clearForLogout();
+      await sl<CourseBookmarkStore>().clearForLogout();
     }
     if (!deleted) {
       // Skipped after a deletion request: the server already revoked the

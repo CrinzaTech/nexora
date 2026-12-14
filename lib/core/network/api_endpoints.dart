@@ -109,6 +109,14 @@ class ApiEndpoints {
   static const String myCourses = '/api/v1/course/my-courses';
   static const String rewatchCourse = '/api/v1/course/{purchasedId}/re-watch';
   static const String courseCompletion = '/api/v1/course/completion';
+
+  /// Learner's own performance report for one course.
+  static const String coursePerformance = '/api/v1/course/{courseId}/performance';
+  static const String coursePerformanceAccess = '/api/v1/course/performance/access';
+  static const String contentTap = '/api/v1/course/content-tap';
+
+  /// Batched video watch-time heartbeats (see WatchTimeService).
+  static const String courseWatchProgress = '/api/v1/course/watch-progress';
   static const String transactionHistory = '/api/v1/course/transaction-history';
   // Returns a standalone HTML receipt document (not the usual JSON
   // envelope) for one of the caller's own payment transactions.

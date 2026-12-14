@@ -1,3 +1,8 @@
+import 'package:nexora/features/course_performance/data/course_performance_repository.dart';
+import 'package:nexora/features/course_performance/presentation/widgets/performance_access.dart';
+import 'package:nexora/core/services/recent_videos_store.dart';
+import 'package:nexora/core/services/recent_courses_store.dart';
+import 'package:nexora/core/services/course_bookmark_store.dart';
 import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/config/payment_policy.dart';
 import 'package:nexora/core/theme/app_colors.dart';
@@ -139,11 +144,17 @@ class _CourseDetailViewState extends State<_CourseDetailView>
   /// Tab index used by both the body's [TabBar] and the Scaffold's
   /// bottom bar (so the bar can hide / show buttons based on the
   /// currently-selected tab).
-  late final TabController _tabController;
+  late TabController _tabController;
 
-  /// Index of the Reviews tab — kept as a constant so the bottom-bar
-  /// logic stays readable.
-  static const int _reviewsTabIndex = 2;
+  /// Whether the Recent tab (unfinished videos of this course) is showing.
+  /// It sits after Content, so Reviews moves from index 2 to 3 with it.
+  bool _showRecent = false;
+
+  /// This learner's purchase of the course, once loaded; 0 = none / preview.
+  int _purchasedId = 0;
+
+  /// Index of the Reviews tab — the bottom bar hides on it.
+  int get _reviewsTabIndex => _showRecent ? 3 : 2;
 
   /// The title shown in the AppBar. Initialised from the [widget.courseTitle]
   /// hint (if provided) so something meaningful shows immediately; updated
@@ -165,6 +176,7 @@ class _CourseDetailViewState extends State<_CourseDetailView>
       // a push payload can set.
       initialIndex: widget.initialTabIndex.clamp(0, 2),
     );
+    sl<RecentVideosStore>().videos.addListener(_syncRecentTab);
     _displayTitle =
         (widget.courseTitle != null && widget.courseTitle!.isNotEmpty)
         ? widget.courseTitle!
@@ -237,8 +249,54 @@ class _CourseDetailViewState extends State<_CourseDetailView>
     return null;
   }
 
+  /// Shows the Recent tab while this purchase has an unfinished video, and
+  /// hides it once the last one is watched to the end. The controller is
+  /// rebuilt for the new tab count, keeping the learner on the same tab.
+  void _syncRecentTab() {
+    if (!mounted) return;
+    final show =
+        _purchasedId > 0 &&
+        sl<RecentVideosStore>().forPurchase(_purchasedId).isNotEmpty;
+    if (show == _showRecent) return;
+
+    final old = _tabController;
+    final i = old.index;
+    // About 0 and Content 1 never move; Reviews shifts by one; leaving a
+    // Recent tab that just emptied lands back on Content.
+    final next = show
+        ? (i >= 2 ? i + 1 : i)
+        : (i == 2 ? 1 : (i > 2 ? i - 1 : i));
+    setState(() {
+      _showRecent = show;
+      _tabController = TabController(
+        length: show ? 4 : 3,
+        vsync: this,
+        initialIndex: next,
+      );
+    });
+    // The old controller is still attached until this frame rebuilds.
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  /// Pull-to-refresh: new modules, folders or videos the educator just
+  /// published show up without leaving the page. The tab and its scroll
+  /// position stay; on a failed refresh the current content stays too.
+  Future<void> _refresh() async {
+    final error = await context.read<CourseDetailCubit>().refresh(
+      freeContent: widget.freeContent,
+    );
+    if (error != null && mounted) {
+      CustomSnackbar.error(
+        context,
+        title: 'Couldn\'t refresh',
+        message: error.isNotEmpty ? error : 'Please try again.',
+      );
+    }
+  }
+
   @override
   void dispose() {
+    sl<RecentVideosStore>().videos.removeListener(_syncRecentTab);
     _tabController.dispose();
     super.dispose();
   }
@@ -255,10 +313,11 @@ class _CourseDetailViewState extends State<_CourseDetailView>
           BlocBuilder<CourseDetailCubit, CourseDetailState>(
             builder: (context, state) => state.maybeWhen(
               // Free content has no shareable course link — the course
-              // endpoint can't see it (it's opened from Discover only).
+              // endpoint can't see it (it's opened from Discover only) —
+              // and no purchase to measure, so it gets no menu at all.
               loaded: (course) => course.isFreeContent
                   ? const SizedBox.shrink()
-                  : _ShareCourseButton(course: course),
+                  : _CourseMoreMenu(course: course),
               orElse: () => const SizedBox.shrink(),
             ),
           ),
@@ -288,6 +347,14 @@ class _CourseDetailViewState extends State<_CourseDetailView>
                 setState(() => _displayTitle = course.courseTitle);
               }
               _handleFocus(course);
+              _purchasedId = course.hasAccess && !course.isFreeContent
+                  ? course.coursePurchasedId
+                  : 0;
+              _syncRecentTab();
+              // My Courses → Recent: only the learner's own courses.
+              if (course.coursePurchasedId > 0 && !course.isFreeContent) {
+                sl<RecentCoursesStore>().recordOpened(course.courseId);
+              }
             },
             orElse: () {},
           );
@@ -300,6 +367,8 @@ class _CourseDetailViewState extends State<_CourseDetailView>
                 course: course,
                 tabController: _tabController,
                 focusNodeId: _tabFocusNodeId,
+                showRecent: _showRecent,
+                onRefresh: _refresh,
               ),
               error: (message) => _ErrorView(
                 message: message,
@@ -325,17 +394,42 @@ class _CourseDetailViewState extends State<_CourseDetailView>
 /// Stateful only to show progress while the cover image downloads — the
 /// share sheet can't open until the file is on disk, and a button that
 /// does nothing for a second reads as broken.
-class _ShareCourseButton extends StatefulWidget {
+enum _CourseMenuAction { share, performance, bookmark }
+
+/// ⋮ menu on the course screen: Share, and — once the learner holds a
+/// purchase of this course (paid, bundle or Enroll+) — My performance.
+/// The report stays reachable after access expires: it is a record of
+/// what they did while enrolled.
+class _CourseMoreMenu extends StatefulWidget {
   final Course course;
 
-  const _ShareCourseButton({required this.course});
+  const _CourseMoreMenu({required this.course});
 
   @override
-  State<_ShareCourseButton> createState() => _ShareCourseButtonState();
+  State<_CourseMoreMenu> createState() => _CourseMoreMenuState();
 }
 
-class _ShareCourseButtonState extends State<_ShareCourseButton> {
+class _CourseMoreMenuState extends State<_CourseMoreMenu> {
   bool _preparing = false;
+
+  /// "My performance" is a premium report the institute unlocks; shown
+  /// with a lock until it does. Tapping still opens the report page, which
+  /// explains the lock.
+  bool _performanceLocked = false;
+
+  bool get _hasPerformance => widget.course.coursePurchasedId > 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_hasPerformance) {
+      sl<CoursePerformanceRepository>().getAccess().then((access) {
+        if (mounted && access != null) {
+          setState(() => _performanceLocked = access.locked);
+        }
+      });
+    }
+  }
 
   Future<void> _share() async {
     if (_preparing) return;
@@ -364,25 +458,127 @@ class _ShareCourseButtonState extends State<_ShareCourseButton> {
     }
   }
 
+  Future<void> _toggleBookmark() async {
+    final added = await sl<CourseBookmarkStore>().toggle(
+      widget.course.courseId,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          content: Text(
+            added ? 'Added to bookmarks' : 'Removed from bookmarks',
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openPerformance() async {
+    if (_performanceLocked) {
+      showPerformanceLocked(context);
+      return;
+    }
+    if (await warnIfPerformanceLocked(context)) return;
+    if (!mounted) return;
+    final c = widget.course;
+    context.push(
+      '${AppRoutes.coursePerformance}'
+      '?courseId=${c.courseId}'
+      '&title=${Uri.encodeComponent(c.courseTitle)}',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: 'Share course',
-      onPressed: _preparing ? null : _share,
-      icon: _preparing
-          ? SizedBox(
-              width: Screen.getSize(18),
-              height: Screen.getSize(18),
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.primary,
-              ),
-            )
-          : Icon(
-              Icons.share_outlined,
+    if (_preparing) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: SizedBox(
+          width: Screen.getSize(18),
+          height: Screen.getSize(18),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: AppColors.primary,
+          ),
+        ),
+      );
+    }
+
+    return PopupMenuButton<_CourseMenuAction>(
+      tooltip: 'More',
+      icon: Icon(
+        Icons.more_vert,
+        color: AppColors.textPrimary,
+        size: Screen.getSize(22),
+      ),
+      color: AppColors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSizes.radiusM),
+      ),
+      onSelected: (action) {
+        switch (action) {
+          case _CourseMenuAction.share:
+            _share();
+          case _CourseMenuAction.performance:
+            _openPerformance();
+          case _CourseMenuAction.bookmark:
+            _toggleBookmark();
+        }
+      },
+      itemBuilder: (_) => [
+        if (_hasPerformance)
+          _menuItem(
+            _CourseMenuAction.performance,
+            Icons.insights_outlined,
+            'My performance',
+            premium: _performanceLocked,
+          ),
+        // Bookmarks are for the learner's own courses (My Courses → bookmark icon).
+        if (_hasPerformance)
+          sl<CourseBookmarkStore>().isBookmarked(widget.course.courseId)
+              ? _menuItem(
+                  _CourseMenuAction.bookmark,
+                  Icons.bookmark_rounded,
+                  'Remove bookmark',
+                )
+              : _menuItem(
+                  _CourseMenuAction.bookmark,
+                  Icons.bookmark_border_rounded,
+                  'Bookmark course',
+                ),
+        _menuItem(
+          _CourseMenuAction.share,
+          Icons.share_outlined,
+          'Share course',
+        ),
+      ],
+    );
+  }
+
+  PopupMenuItem<_CourseMenuAction> _menuItem(
+    _CourseMenuAction value,
+    IconData icon,
+    String label, {
+    bool premium = false,
+  }) {
+    return PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: AppColors.textPrimary),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: AppTypography.bodyTextMedium.copyWith(
               color: AppColors.textPrimary,
-              size: Screen.getSize(22),
             ),
+          ),
+          if (premium) ...[const SizedBox(width: 8), const LockBadge()],
+        ],
+      ),
     );
   }
 }
@@ -391,16 +587,33 @@ class _CourseDetailBody extends StatelessWidget {
   final Course course;
   final TabController tabController;
   final String? focusNodeId;
+  final bool showRecent;
+  final Future<void> Function() onRefresh;
 
   const _CourseDetailBody({
     required this.course,
     required this.tabController,
+    required this.onRefresh,
     this.focusNodeId,
+    this.showRecent = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final rh = ResponsiveHelper.of(context);
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      color: AppColors.primary,
+      // A pull at the top reaches NestedScrollView as overscroll on the
+      // open tab's list, which sits two viewports down (outer scroll view →
+      // TabBarView's PageView → the list). Horizontal tab swipes are
+      // filtered out by RefreshIndicator itself.
+      notificationPredicate: (n) => n.depth == 2,
+      child: _buildScroll(context, rh),
+    );
+  }
+
+  Widget _buildScroll(BuildContext context, ResponsiveHelper rh) {
     return NestedScrollView(
       headerSliverBuilder: (context, _) => [
         SliverToBoxAdapter(
@@ -485,10 +698,11 @@ class _CourseDetailBody extends StatelessWidget {
               indicatorSize: TabBarIndicatorSize.tab,
               indicatorColor: AppColors.primary,
               indicatorWeight: 1,
-              tabs: const [
-                Tab(text: "About"),
-                Tab(text: "Content"),
-                Tab(text: "Reviews"),
+              tabs: [
+                const Tab(text: "About"),
+                const Tab(text: "Content"),
+                if (showRecent) const Tab(text: "Recent"),
+                const Tab(text: "Reviews"),
               ],
             ),
           ),
@@ -499,6 +713,8 @@ class _CourseDetailBody extends StatelessWidget {
         children: [
           _AboutTab(course: course),
           _CurriculumTab(course: course, focusNodeId: focusNodeId),
+          if (showRecent)
+            _RecentVideosTab(coursePurchasedId: course.coursePurchasedId),
           _ReviewsTab(courseId: course.courseId),
         ],
       ),
@@ -733,7 +949,11 @@ class _TabBarDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(_TabBarDelegate oldDelegate) => false;
+  // The Recent tab comes and goes, which swaps the controller and the tab
+  // count; anything else about the bar is fixed.
+  bool shouldRebuild(_TabBarDelegate oldDelegate) =>
+      oldDelegate.tabBar.controller != tabBar.controller ||
+      oldDelegate.tabBar.tabs.length != tabBar.tabs.length;
 }
 
 class _AboutTab extends StatelessWidget {
@@ -903,17 +1123,30 @@ class _CurriculumTabState extends State<_CurriculumTab> {
     final rh = ResponsiveHelper.of(context);
     final content = course.courseNodes?.content ?? const <CourseContent>[];
     if (content.isEmpty) {
-      return Center(
-        child: Text(
-          "No curriculum available yet",
-          style: AppTypography.bodyTextLargeMedium.copyWith(
-            color: AppColors.mutedTextPrimary,
-            fontSize: rh.isLargeScreen ? rh.cappedFontSize(16) : null,
-          ),
+      // A list, not a plain Center, so pull-to-refresh still works here —
+      // this is exactly where the learner waits for new content.
+      return LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: constraints.maxHeight,
+              child: Center(
+                child: Text(
+                  "No curriculum available yet",
+                  style: AppTypography.bodyTextLargeMedium.copyWith(
+                    color: AppColors.mutedTextPrimary,
+                    fontSize: rh.isLargeScreen ? rh.cappedFontSize(16) : null,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.symmetric(
         horizontal: rh.isLargeScreen
             ? rh.horizontalPadding
@@ -1537,6 +1770,217 @@ class _ModuleCardShimmer extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────
+// Recent tab — this course's videos the learner started and hasn't
+// finished, newest first. Tap resumes where they stopped; a video
+// leaves once watched to the end, and the tab itself goes with the
+// last one.
+// ───────────────────────────────────────────────────────────────────
+class _RecentVideosTab extends StatelessWidget {
+  final int coursePurchasedId;
+
+  const _RecentVideosTab({required this.coursePurchasedId});
+
+  @override
+  Widget build(BuildContext context) {
+    final rh = ResponsiveHelper.of(context);
+    return ValueListenableBuilder<List<RecentVideo>>(
+      valueListenable: sl<RecentVideosStore>().videos,
+      builder: (context, all, _) {
+        final list = [
+          for (final v in all)
+            if (v.coursePurchasedId == coursePurchasedId) v,
+        ];
+        if (list.isEmpty) return const SizedBox.shrink();
+        return ListView.separated(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.symmetric(
+            horizontal: rh.isLargeScreen
+                ? rh.horizontalPadding
+                : Screen.getHorizontalSize(15),
+            vertical: Screen.getVerticalSize(14),
+          ),
+          itemCount: list.length + 1,
+          separatorBuilder: (_, __) =>
+              SizedBox(height: Screen.getVerticalSize(10)),
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return Text(
+                'Pick up where you left off',
+                style: AppTypography.bodyTextMedium.copyWith(
+                  color: AppColors.mutedTextPrimary,
+                  fontSize: Screen.getFontSize(12),
+                ),
+              );
+            }
+            return _RecentVideoTile(video: list[i - 1]);
+          },
+        );
+      },
+    );
+  }
+}
+
+class _RecentVideoTile extends StatelessWidget {
+  final RecentVideo video;
+
+  const _RecentVideoTile({required this.video});
+
+  static String _clock(int seconds) {
+    final h = seconds ~/ 3600, m = (seconds % 3600) ~/ 60, s = seconds % 60;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
+  }
+
+  static String _ago(int epochMs) {
+    final diff = DateTime.now().difference(
+      DateTime.fromMillisecondsSinceEpoch(epochMs),
+    );
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes} min ago';
+    if (diff.inDays < 1) return '${diff.inHours} h ago';
+    if (diff.inDays == 1) return 'Yesterday';
+    return '${diff.inDays} days ago';
+  }
+
+  void _open(BuildContext context) {
+    final room = video.liveRoomId;
+    context.push(
+      '${AppRoutes.videoPlayer}'
+      '?title=${Uri.encodeComponent(video.title)}'
+      '&url=${Uri.encodeComponent(video.url)}'
+      '&coursePurchasedId=${video.coursePurchasedId}'
+      '&nodeId=${Uri.encodeComponent(video.nodeId)}'
+      '&activateWatermark=${video.activateWatermark}'
+      '${room != null && room.isNotEmpty ? '&liveRoomId=${Uri.encodeComponent(room)}' : ''}',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = video.progress;
+    final d = video.durationSec;
+    final left = d != null ? d - video.positionSec : null;
+    final detail = [
+      if (d != null)
+        '${_clock(video.positionSec)} / ${_clock(d)}'
+      else
+        'At ${_clock(video.positionSec)}',
+      _ago(video.at),
+    ].join('  ·  ');
+
+    return Dismissible(
+      key: ValueKey('recent-${video.key}'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => sl<RecentVideosStore>().remove(video.key),
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: EdgeInsets.symmetric(horizontal: Screen.getHorizontalSize(18)),
+        decoration: BoxDecoration(
+          color: AppColors.error.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppSizes.radiusL),
+        ),
+        child: Icon(Icons.delete_outline_rounded, color: AppColors.error),
+      ),
+      child: Material(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppSizes.radiusL),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppSizes.radiusL),
+          onTap: () => _open(context),
+          child: Container(
+            padding: EdgeInsets.all(Screen.getSize(12)),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppSizes.radiusL),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.12),
+              ),
+            ),
+            child: Row(
+              children: [
+                // Play button ringed by how much is watched.
+                SizedBox(
+                  width: Screen.getSize(48),
+                  height: Screen.getSize(48),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox.expand(
+                        child: CircularProgressIndicator(
+                          value: progress ?? 0,
+                          strokeWidth: 3,
+                          backgroundColor: AppColors.primary.withValues(
+                            alpha: 0.12,
+                          ),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            AppColors.primary,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.play_arrow_rounded,
+                        color: AppColors.primary,
+                        size: Screen.getSize(26),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: Screen.getHorizontalSize(12)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        video.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyTextSemiBold.copyWith(
+                          color: AppColors.textPrimary,
+                          fontSize: Screen.getFontSize(14),
+                          height: 1.25,
+                        ),
+                      ),
+                      SizedBox(height: Screen.getVerticalSize(4)),
+                      Text(
+                        detail,
+                        style: AppTypography.bodyTextMedium.copyWith(
+                          color: AppColors.mutedTextPrimary,
+                          fontSize: Screen.getFontSize(12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: Screen.getHorizontalSize(8)),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Resume',
+                      style: AppTypography.bodyTextSemiBold.copyWith(
+                        color: AppColors.primary,
+                        fontSize: Screen.getFontSize(13),
+                      ),
+                    ),
+                    if (left != null && left > 0)
+                      Text(
+                        '${_clock(left)} left',
+                        style: AppTypography.bodyTextMedium.copyWith(
+                          color: AppColors.mutedTextPrimary,
+                          fontSize: Screen.getFontSize(11),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

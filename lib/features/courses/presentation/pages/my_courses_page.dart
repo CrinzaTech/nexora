@@ -1,5 +1,7 @@
 import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/config/payment_policy.dart';
+import 'package:nexora/core/services/course_bookmark_store.dart';
+import 'package:nexora/core/services/recent_courses_store.dart';
 import 'package:nexora/core/router/app_routes.dart';
 import 'package:nexora/core/theme/app_colors.dart';
 import 'package:nexora/core/theme/app_sizes.dart';
@@ -52,7 +54,12 @@ class _MyCoursesPageState extends State<MyCoursesPage>
 
   /// Whether each tab's list is scrolled off its top. Kept per tab so
   /// switching tabs shows the bar for the list now on screen.
-  final List<bool> _tabScrolled = [false, false];
+  final List<bool> _tabScrolled = [false, false, false];
+
+  /// The page's own scroll (title row hiding). A short list never scrolls
+  /// by itself, yet once the page scrolls its cards slide under the pinned
+  /// tabs, so the bar has to turn solid for that too.
+  final ScrollController _outerScroll = ScrollController();
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -67,8 +74,9 @@ class _MyCoursesPageState extends State<MyCoursesPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(vsync: this, length: 2)
+    _tabController = TabController(vsync: this, length: 3)
       ..addListener(_onTabChanged);
+    _outerScroll.addListener(_syncScrolledUnder);
     _searchController.addListener(_onQueryChanged);
   }
 
@@ -76,6 +84,8 @@ class _MyCoursesPageState extends State<MyCoursesPage>
   void dispose() {
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
+    _outerScroll.removeListener(_syncScrolledUnder);
+    _outerScroll.dispose();
     _searchController.removeListener(_onQueryChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -89,13 +99,19 @@ class _MyCoursesPageState extends State<MyCoursesPage>
     }
   }
 
-  void _onTabChanged() => setScrolledUnder(_tabScrolled[_tabController.index]);
+  void _onTabChanged() => _syncScrolledUnder();
+
+  /// Solid when the visible tab's list or the page itself has scrolled.
+  void _syncScrolledUnder() => setScrolledUnder(
+    _tabScrolled[_tabController.index] ||
+        (_outerScroll.hasClients && _outerScroll.offset > 0),
+  );
 
   bool _onTabScroll(int tab, ScrollNotification notification) {
     final past = scrolledPastTop(notification);
     if (past != null) {
       _tabScrolled[tab] = past;
-      if (tab == _tabController.index) setScrolledUnder(past);
+      if (tab == _tabController.index) _syncScrolledUnder();
     }
     return false;
   }
@@ -178,6 +194,7 @@ class _MyCoursesPageState extends State<MyCoursesPage>
                       // the last card clear of it.
                       bottom: false,
                       child: NestedScrollView(
+                        controller: _outerScroll,
                         // Required for [SliverAppBar.floating]/[snap] to actually drive
                         // the header. Without it NestedScrollView treats a floating bar
                         // as pinned: the title never scrolls away, and the app bar's
@@ -210,6 +227,16 @@ class _MyCoursesPageState extends State<MyCoursesPage>
                                 ),
                               ),
                               actions: [
+                                IconButton(
+                                  tooltip: 'Bookmarks',
+                                  onPressed: () =>
+                                      context.push(AppRoutes.courseBookmarks),
+                                  icon: Icon(
+                                    Icons.bookmark_border_rounded,
+                                    color: AppColors.textPrimary,
+                                    size: Screen.getSize(24),
+                                  ),
+                                ),
                                 IconButton(
                                   tooltip: _isSearching
                                       ? 'Close search'
@@ -335,6 +362,7 @@ class _MyCoursesPageState extends State<MyCoursesPage>
                                             tabs: const [
                                               Tab(text: 'In Progress'),
                                               Tab(text: 'Completed'),
+                                              Tab(text: 'Recent'),
                                             ],
                                           ),
                                         ],
@@ -355,6 +383,7 @@ class _MyCoursesPageState extends State<MyCoursesPage>
                           children: [
                             _tabBody(0, _InProgressTab(query: _query)),
                             _tabBody(1, _CompletedTab(query: _query)),
+                            _tabBody(2, _RecentTab(query: _query)),
                           ],
                         ),
                       ),
@@ -728,15 +757,23 @@ class _CourseCardShell extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            course.courseTitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.h5SemiBold.copyWith(
-                              color: AppColors.textPrimary,
-                              fontSize: Screen.getFontSize(14),
-                              height: 1.3,
-                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  course.courseTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.h5SemiBold.copyWith(
+                                    color: AppColors.textPrimary,
+                                    fontSize: Screen.getFontSize(14),
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ),
+                              _BookmarkToggle(courseId: course.courseId),
+                            ],
                           ),
                           if (course.categoryName != null ||
                               course.contentCount != null) ...[
@@ -1076,6 +1113,200 @@ class _EmptyState extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────
+// Bookmark toggle on a My Courses card.
+// ───────────────────────────────────────────────────────────────────
+class _BookmarkToggle extends StatelessWidget {
+  final int courseId;
+
+  const _BookmarkToggle({required this.courseId});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = sl<CourseBookmarkStore>();
+    return ValueListenableBuilder<List<int>>(
+      valueListenable: store.courseIds,
+      builder: (context, ids, _) {
+        final on = ids.contains(courseId);
+        return InkResponse(
+          radius: Screen.getSize(20),
+          onTap: () async {
+            final added = await store.toggle(courseId);
+            if (!context.mounted) return;
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 2),
+                  content: Text(added ? 'Added to bookmarks' : 'Removed from bookmarks'),
+                ),
+              );
+          },
+          child: Padding(
+            padding: EdgeInsets.only(left: Screen.getHorizontalSize(6)),
+            child: Icon(
+              on ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+              size: Screen.getSize(22),
+              color: on ? AppColors.primary : AppColors.mutedTextPrimary,
+              semanticLabel: on ? 'Remove bookmark' : 'Bookmark course',
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────
+// Recent tab — the learner's courses in the order they last opened
+// them on this device, so they can jump straight back in.
+// ───────────────────────────────────────────────────────────────────
+class _RecentTab extends StatelessWidget {
+  final String query;
+
+  const _RecentTab({required this.query});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<MyCoursesCubit, MyCoursesState>(
+      builder: (context, state) {
+        return state.maybeWhen(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (message) => _RefreshableEmpty(
+            child: _EmptyState(
+              icon: Icons.error_outline,
+              message: message,
+              iconColor: AppColors.error,
+            ),
+          ),
+          loaded: (courses) => ValueListenableBuilder<List<({int courseId, int at})>>(
+            valueListenable: sl<RecentCoursesStore>().courses,
+            builder: (context, recent, _) {
+              final byId = {
+                for (final c in courses)
+                  if (c.isPurchased) c.courseId: c,
+              };
+              // Most recently opened first; courses no longer held drop out.
+              final base = [
+                for (final r in recent)
+                  if (byId[r.courseId] != null) byId[r.courseId]!,
+              ];
+              if (base.isEmpty) {
+                return const _RefreshableEmpty(
+                  child: _EmptyState(
+                    icon: Icons.history_rounded,
+                    message: 'Courses you open will appear here,\nso you can jump straight back in.',
+                  ),
+                );
+              }
+              final list = _applyQuery(base, query);
+              if (list.isEmpty) {
+                return _RefreshableEmpty(child: _NoSearchResults(query: query));
+              }
+              return RefreshIndicator(
+                color: AppColors.primary,
+                onRefresh: () => context.read<MyCoursesCubit>().load(),
+                child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: Screen.getPadding(horizontal: 20, top: 16).copyWith(bottom: _navBarClearance),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) =>
+                        SizedBox(height: Screen.getVerticalSize(14)),
+                    itemBuilder: (_, i) => list[i].isCompleted
+                        ? _CompletedCard(course: list[i])
+                        : _InProgressCard(course: list[i]),
+                  ),
+              );
+            },
+          ),
+          orElse: () => const Center(child: CircularProgressIndicator()),
+        );
+      },
+    );
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────
+// Bookmarks — courses bookmarked from My Courses, opened from the
+// bookmark icon at the top right of My Courses.
+// ───────────────────────────────────────────────────────────────────
+class BookmarkedCoursesPage extends StatelessWidget {
+  const BookmarkedCoursesPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Screen().adaptDeviceScreenSize(context);
+    return BlocProvider(
+      create: (_) => sl<MyCoursesCubit>()..load(),
+      child: Scaffold(
+        backgroundColor: AppColors.white,
+        appBar: AppBar(
+          backgroundColor: AppColors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          iconTheme: IconThemeData(color: AppColors.textPrimary),
+          title: Text(
+            'Bookmarks',
+            style: AppTypography.h5SemiBold.copyWith(
+              color: AppColors.textPrimary,
+              fontSize: Screen.getFontSizeCapped(18),
+            ),
+          ),
+        ),
+        body: BlocBuilder<MyCoursesCubit, MyCoursesState>(
+          builder: (context, state) => state.maybeWhen(
+            error: (message) => _RefreshableEmpty(
+              child: _EmptyState(
+                icon: Icons.error_outline,
+                message: message,
+                iconColor: AppColors.error,
+              ),
+            ),
+            loaded: (courses) => ValueListenableBuilder<List<int>>(
+              valueListenable: sl<CourseBookmarkStore>().courseIds,
+              builder: (context, ids, _) {
+                final byId = {
+                  for (final c in courses)
+                    if (c.isPurchased) c.courseId: c,
+                };
+                // Bookmark order (newest first); courses no longer held drop out.
+                final list = [
+                  for (final id in ids)
+                    if (byId[id] != null) byId[id]!,
+                ];
+                if (list.isEmpty) {
+                  return const _RefreshableEmpty(
+                    child: _EmptyState(
+                      icon: Icons.bookmark_border_rounded,
+                      message: 'No bookmarks yet.\nTap the bookmark on a course in My Courses to save it here.',
+                    ),
+                  );
+                }
+                return RefreshIndicator(
+                  color: AppColors.primary,
+                  onRefresh: () => context.read<MyCoursesCubit>().load(),
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: Screen.getPadding(horizontal: 20, top: 16, bottom: 32),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) =>
+                        SizedBox(height: Screen.getVerticalSize(14)),
+                    itemBuilder: (_, i) => list[i].isCompleted
+                        ? _CompletedCard(course: list[i])
+                        : _InProgressCard(course: list[i]),
+                  ),
+                );
+              },
+            ),
+            orElse: () => const Center(child: CircularProgressIndicator()),
+          ),
         ),
       ),
     );

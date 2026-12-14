@@ -93,6 +93,7 @@ class CustomYoutubePlayer extends StatefulWidget {
     this.onReady,
     this.onError,
     this.onProgress,
+    this.startAt,
   });
 
   /// Full YouTube URL or a bare 11-character video id.
@@ -127,6 +128,9 @@ class CustomYoutubePlayer extends StatefulWidget {
   /// total duration. Used by the lecture page to drive the 75% content
   /// completion POST. `duration` is `Duration.zero` until metadata arrives.
   final void Function(Duration position, Duration duration)? onProgress;
+
+  /// Where playback starts (resume point). Null starts from the top.
+  final Duration? startAt;
 
   @override
   State<CustomYoutubePlayer> createState() => _CustomYoutubePlayerState();
@@ -170,6 +174,7 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
         loop: false,
         enableCaption: widget.captionsEnabled,
         captionLanguage: widget.captionLanguage,
+        startAt: widget.startAt?.inSeconds ?? 0,
       ),
     );
 

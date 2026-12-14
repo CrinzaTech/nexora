@@ -1,3 +1,4 @@
+import 'package:nexora/core/services/content_tap_service.dart';
 import 'package:nexora/core/config/di/dependency_injection.dart';
 import 'package:nexora/core/config/payment_policy.dart';
 import 'package:nexora/core/router/app_routes.dart';
@@ -194,6 +195,20 @@ class ModuleCard extends StatelessWidget {
               '&coursePurchasedId=$coursePurchasedId'
               '&nodeId=${Uri.encodeComponent(module.nodeId)}';
 
+          // Tap analytics for the admin report: every open of a video,
+          // image or document (PDF / Word / Excel / PowerPoint) counts,
+          // re-opens included. Folders, exams and live classes are not
+          // content taps.
+          if (module.type == CourseContentType.video ||
+              module.type == CourseContentType.youtube ||
+              module.type == CourseContentType.image ||
+              module.type == CourseContentType.document) {
+            ContentTapService.record(
+              coursePurchasedId: coursePurchasedId,
+              nodeId: module.nodeId,
+            );
+          }
+
           if (module.isFolder) {
             // Folders never count towards completion. Just navigate.
             // courseId + coursePurchasedId travel through so deeper
@@ -253,7 +268,8 @@ class ModuleCard extends StatelessWidget {
               '?title=${Uri.encodeComponent(module.nodeName)}'
               '&url=${Uri.encodeComponent(module.primaryUrl!)}'
               '$completionArgs'
-              '&activateWatermark=$activateWatermark',
+              '&activateWatermark=$activateWatermark'
+              '${module.isReelVideo ? '&reel=true' : ''}',
             );
           } else if (module.type == CourseContentType.image &&
               module.imageUrl != null) {

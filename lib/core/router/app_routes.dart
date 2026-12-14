@@ -124,6 +124,10 @@ class AppRoutes {
   /// Image viewer route — used for image curriculum nodes.
   static const String imageViewer = '/courses/image';
 
+  /// Learner's own performance in one course (⋮ → My performance).
+  /// Query: `courseId`, `title`.
+  static const String coursePerformance = '/courses/performance';
+
   /// Google Drive's embedded player for Free Content Drive video/PDF
   /// links. `url` is the resolved `/preview` URL.
   static const String driveEmbed = '/courses/drive';
@@ -272,5 +276,8 @@ class AppRoutes {
   // UTILITY ROUTES
   // ============================================
   /// 404 Not Found screen route
+  /// My Courses → bookmark icon: courses the learner bookmarked.
+  static const String courseBookmarks = '/my-courses/bookmarks';
+
   static const String notFound = '/404';
 }
