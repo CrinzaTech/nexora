@@ -53,6 +53,10 @@ class ModuleCard extends StatelessWidget {
   /// courses keep the in-app player (watermark + progress tracking).
   final bool isFreeContent;
 
+  /// Replaces the row's own tap handling. The video page's related content
+  /// uses it to pause the video first and then call [openNode] itself.
+  final void Function(CourseContent module)? onOpenOverride;
+
   const ModuleCard({
     super.key,
     required this.module,
@@ -61,6 +65,7 @@ class ModuleCard extends StatelessWidget {
     this.activateWatermark = false,
     this.highlighted = false,
     this.isFreeContent = false,
+    this.onOpenOverride,
   });
 
   @override
@@ -155,267 +160,8 @@ class ModuleCard extends StatelessWidget {
         dense: false,
         minTileHeight: 85,
         titleAlignment: ListTileTitleAlignment.center,
-        onTap: () {
-          if (module.isLocked) {
-            // iOS can't point at a purchase (see PaymentPolicy), so the
-            // lock reads as plainly unavailable instead.
-            if (!PaymentPolicy.allowsPurchases) {
-              CustomSnackbar.info(
-                context,
-                title: "Not available",
-                message: PaymentPolicy.unavailableMessage,
-              );
-              return;
-            }
-            CustomSnackbar.error(
-              context,
-              title: "Locked",
-              message:
-                  "This content is locked. Enrol in the course to open it.",
-            );
-            return;
-          }
-          // Scheduled release: the node is published but must not open
-          // before its start time. Checked here — ahead of every
-          // type-specific branch — so it covers images, videos,
-          // documents, exams, assignments, zips and folders alike.
-          // Live classes are excluded by the getter; their own
-          // upcoming/ended handling further down still applies.
-          if (module.isScheduleLocked) {
-            // A dialog, not a snackbar: the message names the content,
-            // a full date, a time and a countdown, which a toast clips.
-            ScheduledContentDialog.show(
-              context,
-              nodeName: module.nodeName,
-              startAt: module.startDateTime!,
-            );
-            return;
-          }
-          // Common query-param pair appended to every viewer route so
-          // it can fire the /completion POST at the right threshold.
-          // Empty when the user is previewing — viewers skip tracking.
-          final completionArgs =
-              '&coursePurchasedId=$coursePurchasedId'
-              '&nodeId=${Uri.encodeComponent(module.nodeId)}';
-
-          // Tap analytics for the admin report: every open of a video,
-          // image or document (PDF / Word / Excel / PowerPoint) counts,
-          // re-opens included. Folders, exams and live classes are not
-          // content taps.
-          if (module.type == CourseContentType.video ||
-              module.type == CourseContentType.youtube ||
-              module.type == CourseContentType.image ||
-              module.type == CourseContentType.document) {
-            ContentTapService.record(
-              coursePurchasedId: coursePurchasedId,
-              nodeId: module.nodeId,
-            );
-          }
-
-          // Already downloaded: open the copy on the phone, which costs no
-          // data and works offline. Anything wrong with it (access ended,
-          // still downloading) falls through to the normal online viewer.
-          final library = sl<OfflineLibrary>();
-          final saved = library.itemFor(courseId, module.nodeId);
-          if (saved != null &&
-              saved.isDone &&
-              library.blockedReason(saved) == null) {
-            openDownload(context, saved, onlineUrl: module.primaryUrl);
-            return;
-          }
-
-          if (module.isFolder) {
-            // Folders never count towards completion. Just navigate.
-            // courseId + coursePurchasedId travel through so deeper
-            // nodes can build their own viewer URLs.
-            FolderNavigationCache.put(module);
-            context.push(
-              '${AppRoutes.folderContent}'
-              '?folderId=${Uri.encodeComponent(module.nodeId)}'
-              '&courseId=$courseId'
-              '&coursePurchasedId=$coursePurchasedId'
-              '&activateWatermark=$activateWatermark'
-              '&isFreeContent=$isFreeContent',
-            );
-          } else if (isFreeContent &&
-              (module.type == CourseContentType.video ||
-                  module.type == CourseContentType.document) &&
-              driveEmbedUrl(module.primaryUrl ?? '') != null) {
-            // Free Content Drive video / PDF → Drive's own player. Our
-            // video player's direct-download link fails on large or popular
-            // Drive files, and a Drive share link is an HTML page, not a PDF.
-            context.push(
-              '${AppRoutes.driveEmbed}'
-              '?title=${Uri.encodeComponent(module.nodeName)}'
-              '&url=${Uri.encodeComponent(driveEmbedUrl(module.primaryUrl!)!)}'
-              '$completionArgs',
-            );
-          } else if (module.type == CourseContentType.document &&
-              module.pdfUrl != null) {
-            // PDFs → native viewer (tracks completion itself). Word /
-            // Excel / PowerPoint → Office Online viewer. Detection also
-            // covers extension-less signed/proxy URLs (see
-            // DocumentOpener) — the old path-suffix check sent those
-            // raw into the WebView, which renders blank on Android.
-            DocumentOpener.open(
-              context,
-              url: module.pdfUrl!,
-              title: module.nodeName,
-              pdfQuery: completionArgs,
-              onNonPdfOpened: () {
-                if (coursePurchasedId != 0 && module.nodeId.isNotEmpty) {
-                  sl<ContentCompletionService>().markCompleted(
-                    coursePurchasedId: coursePurchasedId,
-                    jsonContentId: module.nodeId,
-                  );
-                }
-              },
-            );
-          } else if ((module.type == CourseContentType.video ||
-                  module.type == CourseContentType.youtube) &&
-              module.primaryUrl != null) {
-            // Both regular MP4 and YouTube nodes go to the same player
-            // page — it detects the URL flavour internally and swaps
-            // the renderer. Using `primaryUrl` instead of `videoUrl`
-            // because `videoUrl` is type-gated to `video` only.
-            context.push(
-              '${AppRoutes.videoPlayer}'
-              '?title=${Uri.encodeComponent(module.nodeName)}'
-              '&url=${Uri.encodeComponent(module.primaryUrl!)}'
-              '$completionArgs'
-              '&activateWatermark=$activateWatermark'
-              '${module.isReelVideo ? '&reel=true' : ''}',
-            );
-          } else if (module.type == CourseContentType.image &&
-              module.imageUrl != null) {
-            context.push(
-              '${AppRoutes.imageViewer}'
-              '?title=${Uri.encodeComponent(module.nodeName)}'
-              '&url=${Uri.encodeComponent(module.imageUrl!)}'
-              '$completionArgs',
-            );
-          } else if (module.type == CourseContentType.assignment) {
-            // The assignment row id lives in the curriculum node's `url`
-            // field — fall back to 0 if the backend ships a non-numeric
-            // value so the router can surface "Invalid assignment id"
-            // instead of silently mis-routing.
-            final assignmentId = int.tryParse(module.url ?? '') ?? 0;
-            context.push(
-              '${AppRoutes.assignment}'
-              '?assignmentId=$assignmentId'
-              '&courseId=$courseId'
-              '&nodeId=${Uri.encodeComponent(module.nodeId)}'
-              '&coursePurchasedId=$coursePurchasedId',
-            );
-          } else if (module.type == CourseContentType.exam) {
-            // The exam id lives in the curriculum node's `url` field —
-            // fall back to 0 so the router surfaces "Invalid exam id"
-            // instead of silently mis-routing. Completion is fired inside
-            // ExamPage on load (parity with image/assignment nodes).
-            final examId = int.tryParse(module.url ?? '') ?? 0;
-            // nodeId/courseId/folderPath travel to ExamPage and on to the
-            // exam API: they are what keep this placement's attempts separate
-            // from the same exam sitting in another course or folder.
-            context.push(
-              '${AppRoutes.exam}'
-              '?examId=$examId'
-              '&courseId=$courseId'
-              '&nodeId=${Uri.encodeComponent(module.nodeId)}'
-              '&folderPath=${Uri.encodeComponent(module.folderPath ?? '')}'
-              '&coursePurchasedId=$coursePurchasedId',
-            );
-          } else if (module.type == CourseContentType.liveClass) {
-            if (module.isEnded &&
-                (module.hasRecording || module.isRecordingProcessing) &&
-                (module.url ?? '').isNotEmpty) {
-              // Ended class with a recording (or one still saving): ask
-              // the recording endpoint — it is the source of truth, and a
-              // "Processing" tile may already be ready.
-              _openLiveRecording(context, completionArgs);
-            } else if (module.isEnded) {
-              CustomSnackbar.info(
-                context,
-                title: module.isCancelled ? 'Class cancelled' : 'Class ended',
-                message: module.isCancelled
-                    ? 'This class was cancelled.'
-                    : 'This class has ended.',
-              );
-            } else if (module.isUpcoming) {
-              // Joining is blocked until the scheduled start time — the
-              // row rebuilds on the 30s tick, so it becomes tappable on
-              // its own once the class window opens. Same dialog as the
-              // scheduled-file gate, in its live-class wording.
-              ScheduledContentDialog.show(
-                context,
-                nodeName: module.nodeName,
-                startAt: module.startDateTime!,
-                isLiveClass: true,
-              );
-            } else if ((module.url ?? '').isNotEmpty) {
-              // Only a class inside its scheduled window reaches here.
-              // `url` carries the roomId; the page resolves the signed
-              // HLS URL + hub token itself. `scheduledAt` (local ISO)
-              // seeds the waiting countdown while the host is yet to go
-              // on air.
-              final scheduledArg = module.startDateTime != null
-                  ? '&scheduledAt=${Uri.encodeComponent(module.startDateTime!.toIso8601String())}'
-                  : '';
-              context.push(
-                '${AppRoutes.liveClass}'
-                '?title=${Uri.encodeComponent(module.nodeName)}'
-                '&url=${Uri.encodeComponent(module.url!)}'
-                '&courseId=$courseId'
-                '$scheduledArg'
-                '$completionArgs'
-                '&activateWatermark=$activateWatermark',
-              );
-            } else {
-              CustomSnackbar.error(
-                context,
-                title: 'Oops!',
-                message: 'This live class is not available right now.',
-              );
-            }
-          } else if (module.type == CourseContentType.zip) {
-            // Zips have no in-app viewer — tapping counts as "consumed"
-            // (per spec: image/assignment/zip fire on load). Mark the
-            // node complete and acknowledge with a snackbar; downloading
-            // through the OS browser can be wired separately later.
-            //
-            // The confirmation is gated on tracking actually being on:
-            // in a preview flow (coursePurchasedId 0) the service no-ops,
-            // so an unconditional "Saved to your progress" would be a lie.
-            if (coursePurchasedId != 0 && module.nodeId.isNotEmpty) {
-              sl<ContentCompletionService>().markCompleted(
-                coursePurchasedId: coursePurchasedId,
-                jsonContentId: module.nodeId,
-              );
-              CustomSnackbar.success(
-                context,
-                title: 'Marked as completed',
-                message: 'Saved to your progress.',
-              );
-            }
-          } else {
-            // Reached only when a non-folder node carries no usable URL —
-            // `document`/`video`/`youtube`/`image` all derive their URL
-            // from the same nullable `url` field, so a curriculum row
-            // saved without one lands here. Previously this fell through
-            // every branch and the tap did nothing at all: no viewer, no
-            // completion, and no indication to the student that anything
-            // was wrong. Surface it instead of failing silently.
-            debugPrint(
-              'ModuleCard: node "${module.nodeName}" (${module.type}, '
-              'nodeId=${module.nodeId}) has no usable url — cannot open '
-              'or record completion.',
-            );
-            CustomSnackbar.error(
-              context,
-              title: 'Oops!',
-              message: "This content isn't available right now.",
-            );
-          }
-        },
+        onTap: () =>
+            onOpenOverride != null ? onOpenOverride!(module) : open(context),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.radiusL),
         ),
@@ -550,6 +296,287 @@ class ModuleCard extends StatelessWidget {
       ),
     );
   }
+
+  /// Opens this node the way a tap on the row does — lock and schedule
+  /// gates, tap analytics, downloaded copy, then the right viewer for the
+  /// type. Completes when the opened screen is closed again (immediately
+  /// when the tap only shows a message), which is what lets the video page
+  /// pause for related content and resume afterwards.
+  Future<void> open(BuildContext context) async {
+    if (module.isLocked) {
+      // iOS can't point at a purchase (see PaymentPolicy), so the
+      // lock reads as plainly unavailable instead.
+      if (!PaymentPolicy.allowsPurchases) {
+        CustomSnackbar.info(
+          context,
+          title: "Not available",
+          message: PaymentPolicy.unavailableMessage,
+        );
+        return;
+      }
+      CustomSnackbar.error(
+        context,
+        title: "Locked",
+        message: "This content is locked. Enrol in the course to open it.",
+      );
+      return;
+    }
+    // Scheduled release: the node is published but must not open
+    // before its start time. Checked here — ahead of every
+    // type-specific branch — so it covers images, videos,
+    // documents, exams, assignments, zips and folders alike.
+    // Live classes are excluded by the getter; their own
+    // upcoming/ended handling further down still applies.
+    if (module.isScheduleLocked) {
+      // A dialog, not a snackbar: the message names the content,
+      // a full date, a time and a countdown, which a toast clips.
+      ScheduledContentDialog.show(
+        context,
+        nodeName: module.nodeName,
+        startAt: module.startDateTime!,
+      );
+      return;
+    }
+    // Common query-param pair appended to every viewer route so
+    // it can fire the /completion POST at the right threshold.
+    // Empty when the user is previewing — viewers skip tracking.
+    final completionArgs =
+        '&coursePurchasedId=$coursePurchasedId'
+        '&nodeId=${Uri.encodeComponent(module.nodeId)}';
+
+    // Tap analytics for the admin report: every open of a video,
+    // image or document (PDF / Word / Excel / PowerPoint) counts,
+    // re-opens included. Folders, exams and live classes are not
+    // content taps.
+    if (module.type == CourseContentType.video ||
+        module.type == CourseContentType.youtube ||
+        module.type == CourseContentType.image ||
+        module.type == CourseContentType.document) {
+      ContentTapService.record(
+        coursePurchasedId: coursePurchasedId,
+        nodeId: module.nodeId,
+      );
+    }
+
+    // Already downloaded: open the copy on the phone, which costs no
+    // data and works offline. Anything wrong with it (access ended,
+    // still downloading) falls through to the normal online viewer.
+    final library = sl<OfflineLibrary>();
+    final saved = library.itemFor(courseId, module.nodeId);
+    if (saved != null && saved.isDone && library.blockedReason(saved) == null) {
+      await openDownload(context, saved, onlineUrl: module.primaryUrl);
+      return;
+    }
+
+    if (module.isFolder) {
+      // Folders never count towards completion. Just navigate.
+      // courseId + coursePurchasedId travel through so deeper
+      // nodes can build their own viewer URLs.
+      FolderNavigationCache.put(module);
+      await context.push(
+        '${AppRoutes.folderContent}'
+        '?folderId=${Uri.encodeComponent(module.nodeId)}'
+        '&courseId=$courseId'
+        '&coursePurchasedId=$coursePurchasedId'
+        '&activateWatermark=$activateWatermark'
+        '&isFreeContent=$isFreeContent',
+      );
+    } else if (isFreeContent &&
+        (module.type == CourseContentType.video ||
+            module.type == CourseContentType.document) &&
+        driveEmbedUrl(module.primaryUrl ?? '') != null) {
+      // Free Content Drive video / PDF → Drive's own player. Our
+      // video player's direct-download link fails on large or popular
+      // Drive files, and a Drive share link is an HTML page, not a PDF.
+      await context.push(
+        '${AppRoutes.driveEmbed}'
+        '?title=${Uri.encodeComponent(module.nodeName)}'
+        '&url=${Uri.encodeComponent(driveEmbedUrl(module.primaryUrl!)!)}'
+        '$completionArgs',
+      );
+    } else if (module.type == CourseContentType.document &&
+        module.pdfUrl != null) {
+      // PDFs → native viewer (tracks completion itself). Word /
+      // Excel / PowerPoint → Office Online viewer. Detection also
+      // covers extension-less signed/proxy URLs (see
+      // DocumentOpener) — the old path-suffix check sent those
+      // raw into the WebView, which renders blank on Android.
+      await DocumentOpener.open(
+        context,
+        url: module.pdfUrl!,
+        title: module.nodeName,
+        pdfQuery: completionArgs,
+        onNonPdfOpened: () {
+          if (coursePurchasedId != 0 && module.nodeId.isNotEmpty) {
+            sl<ContentCompletionService>().markCompleted(
+              coursePurchasedId: coursePurchasedId,
+              jsonContentId: module.nodeId,
+            );
+          }
+        },
+      );
+    } else if ((module.type == CourseContentType.video ||
+            module.type == CourseContentType.youtube) &&
+        module.primaryUrl != null) {
+      // Both regular MP4 and YouTube nodes go to the same player
+      // page — it detects the URL flavour internally and swaps
+      // the renderer. Using `primaryUrl` instead of `videoUrl`
+      // because `videoUrl` is type-gated to `video` only.
+      await context.push(
+        '${AppRoutes.videoPlayer}'
+        '?title=${Uri.encodeComponent(module.nodeName)}'
+        '&url=${Uri.encodeComponent(module.primaryUrl!)}'
+        '$completionArgs'
+        '&activateWatermark=$activateWatermark'
+        '${module.isReelVideo ? '&reel=true' : ''}',
+      );
+    } else if (module.type == CourseContentType.image &&
+        module.imageUrl != null) {
+      await context.push(
+        '${AppRoutes.imageViewer}'
+        '?title=${Uri.encodeComponent(module.nodeName)}'
+        '&url=${Uri.encodeComponent(module.imageUrl!)}'
+        '$completionArgs',
+      );
+    } else if (module.type == CourseContentType.assignment) {
+      // The assignment row id lives in the curriculum node's `url`
+      // field — fall back to 0 if the backend ships a non-numeric
+      // value so the router can surface "Invalid assignment id"
+      // instead of silently mis-routing.
+      final assignmentId = int.tryParse(module.url ?? '') ?? 0;
+      await context.push(
+        '${AppRoutes.assignment}'
+        '?assignmentId=$assignmentId'
+        '&courseId=$courseId'
+        '&nodeId=${Uri.encodeComponent(module.nodeId)}'
+        '&coursePurchasedId=$coursePurchasedId',
+      );
+    } else if (module.type == CourseContentType.exam) {
+      // The exam id lives in the curriculum node's `url` field —
+      // fall back to 0 so the router surfaces "Invalid exam id"
+      // instead of silently mis-routing. Completion is fired inside
+      // ExamPage on load (parity with image/assignment nodes).
+      final examId = int.tryParse(module.url ?? '') ?? 0;
+      // nodeId/courseId/folderPath travel to ExamPage and on to the
+      // exam API: they are what keep this placement's attempts separate
+      // from the same exam sitting in another course or folder.
+      await context.push(
+        '${AppRoutes.exam}'
+        '?examId=$examId'
+        '&courseId=$courseId'
+        '&nodeId=${Uri.encodeComponent(module.nodeId)}'
+        '&folderPath=${Uri.encodeComponent(module.folderPath ?? '')}'
+        '&coursePurchasedId=$coursePurchasedId',
+      );
+    } else if (module.type == CourseContentType.liveClass) {
+      if (module.isEnded &&
+          (module.hasRecording || module.isRecordingProcessing) &&
+          (module.url ?? '').isNotEmpty) {
+        // Ended class with a recording (or one still saving): ask
+        // the recording endpoint — it is the source of truth, and a
+        // "Processing" tile may already be ready.
+        _openLiveRecording(context, completionArgs);
+      } else if (module.isEnded) {
+        CustomSnackbar.info(
+          context,
+          title: module.isCancelled ? 'Class cancelled' : 'Class ended',
+          message: module.isCancelled
+              ? 'This class was cancelled.'
+              : 'This class has ended.',
+        );
+      } else if (module.isUpcoming) {
+        // Joining is blocked until the scheduled start time — the
+        // row rebuilds on the 30s tick, so it becomes tappable on
+        // its own once the class window opens. Same dialog as the
+        // scheduled-file gate, in its live-class wording.
+        ScheduledContentDialog.show(
+          context,
+          nodeName: module.nodeName,
+          startAt: module.startDateTime!,
+          isLiveClass: true,
+        );
+      } else if ((module.url ?? '').isNotEmpty) {
+        // Only a class inside its scheduled window reaches here.
+        // `url` carries the roomId; the page resolves the signed
+        // HLS URL + hub token itself. `scheduledAt` (local ISO)
+        // seeds the waiting countdown while the host is yet to go
+        // on air.
+        final scheduledArg = module.startDateTime != null
+            ? '&scheduledAt=${Uri.encodeComponent(module.startDateTime!.toIso8601String())}'
+            : '';
+        await context.push(
+          '${AppRoutes.liveClass}'
+          '?title=${Uri.encodeComponent(module.nodeName)}'
+          '&url=${Uri.encodeComponent(module.url!)}'
+          '&courseId=$courseId'
+          '$scheduledArg'
+          '$completionArgs'
+          '&activateWatermark=$activateWatermark',
+        );
+      } else {
+        CustomSnackbar.error(
+          context,
+          title: 'Oops!',
+          message: 'This live class is not available right now.',
+        );
+      }
+    } else if (module.type == CourseContentType.zip) {
+      // Zips have no in-app viewer — tapping counts as "consumed"
+      // (per spec: image/assignment/zip fire on load). Mark the
+      // node complete and acknowledge with a snackbar; downloading
+      // through the OS browser can be wired separately later.
+      //
+      // The confirmation is gated on tracking actually being on:
+      // in a preview flow (coursePurchasedId 0) the service no-ops,
+      // so an unconditional "Saved to your progress" would be a lie.
+      if (coursePurchasedId != 0 && module.nodeId.isNotEmpty) {
+        sl<ContentCompletionService>().markCompleted(
+          coursePurchasedId: coursePurchasedId,
+          jsonContentId: module.nodeId,
+        );
+        CustomSnackbar.success(
+          context,
+          title: 'Marked as completed',
+          message: 'Saved to your progress.',
+        );
+      }
+    } else {
+      // Reached only when a non-folder node carries no usable URL —
+      // `document`/`video`/`youtube`/`image` all derive their URL
+      // from the same nullable `url` field, so a curriculum row
+      // saved without one lands here. Previously this fell through
+      // every branch and the tap did nothing at all: no viewer, no
+      // completion, and no indication to the student that anything
+      // was wrong. Surface it instead of failing silently.
+      debugPrint(
+        'ModuleCard: node "${module.nodeName}" (${module.type}, '
+        'nodeId=${module.nodeId}) has no usable url — cannot open '
+        'or record completion.',
+      );
+      CustomSnackbar.error(
+        context,
+        title: 'Oops!',
+        message: "This content isn't available right now.",
+      );
+    }
+  }
+
+  /// [open] for a node that is not on screen as a row — the video page's
+  /// related content. Same rules as tapping the row.
+  static Future<void> openNode(
+    BuildContext context, {
+    required CourseContent module,
+    required int courseId,
+    int coursePurchasedId = 0,
+    bool activateWatermark = false,
+    bool isFreeContent = false,
+  }) => ModuleCard(
+    module: module,
+    courseId: courseId,
+    coursePurchasedId: coursePurchasedId,
+    activateWatermark: activateWatermark,
+    isFreeContent: isFreeContent,
+  ).open(context);
 
   /// Fetches a fresh signed URL for the ended class's recording and opens
   /// it in the regular video player — same watermark, screen-capture

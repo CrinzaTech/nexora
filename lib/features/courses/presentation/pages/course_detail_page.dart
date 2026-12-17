@@ -27,6 +27,7 @@ import 'package:nexora/features/courses/presentation/bloc/course_reviews_cubit.d
 import 'package:nexora/features/courses/presentation/course_share.dart';
 import 'package:nexora/core/router/app_routes.dart';
 import 'package:nexora/features/courses/presentation/folder_navigation_cache.dart';
+import 'package:nexora/features/courses/presentation/related_content_registry.dart';
 import 'package:nexora/features/courses/presentation/widgets/module_card_widget.dart';
 import 'package:nexora/features/courses/presentation/widgets/write_review_dialog.dart';
 import 'package:flutter/material.dart';
@@ -347,6 +348,16 @@ class _CourseDetailViewState extends State<_CourseDetailView>
                   course.courseTitle != _displayTitle) {
                 setState(() => _displayTitle = course.courseTitle);
               }
+              // Every load (and refresh): the video page finds its
+              // related content here, however the video is opened.
+              RelatedContentRegistry.registerCourse(
+                courseId: course.courseId,
+                content: course.courseNodes?.content ?? const [],
+                coursePurchasedId: course.coursePurchasedId,
+                activateWatermark:
+                    course.courseNodes?.activateWatermark ?? false,
+                isFreeContent: course.isFreeContent,
+              );
               _handleFocus(course);
               _purchasedId = course.hasAccess && !course.isFreeContent
                   ? course.coursePurchasedId
@@ -355,7 +366,10 @@ class _CourseDetailViewState extends State<_CourseDetailView>
               // My Courses → Recent: only the learner's own courses.
               if (course.coursePurchasedId > 0 && !course.isFreeContent) {
                 sl<RecentCoursesStore>().recordOpened(course.courseId);
-                sl<OfflineLibrary>().noteCourse(course.courseId, course.courseTitle);
+                sl<OfflineLibrary>().noteCourse(
+                  course.courseId,
+                  course.courseTitle,
+                );
               }
             },
             orElse: () {},

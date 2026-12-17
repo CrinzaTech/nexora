@@ -655,6 +655,18 @@ class CourseContent {
   /// Uploaded PDFs: the educator allows saving this to the phone itself.
   final bool deviceDownload;
 
+  /// Video / YouTube nodes: material the educator attached under this video
+  /// ("related content"), shown below the player and in the landscape side
+  /// panel. Resolved by the server: every item is a normal, openable node
+  /// that has already been locked / signed / scheduled for this learner.
+  final List<CourseContent> related;
+
+  /// A related item that belongs to its video only (not in the course
+  /// tree). Opened without progress / tap / watch tracking — it does not
+  /// count towards the course. Related items that LINK to a course node
+  /// are false here and track against that node as usual.
+  final bool isAttachment;
+
   const CourseContent({
     required this.nodeId,
     required this.nodeName,
@@ -673,6 +685,8 @@ class CourseContent {
     this.examKind = ExamNodeKind.exam,
     this.offlineDownload = false,
     this.deviceDownload = false,
+    this.related = const [],
+    this.isAttachment = false,
   });
 
   bool get canDownload =>
@@ -870,6 +884,12 @@ class CourseContent {
       examKind: ExamNodeKind.fromJson(json),
       offlineDownload: json['offlineDownload'] == true,
       deviceDownload: json['deviceDownload'] == true,
+      related: (json['related'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(CourseContent.fromJson)
+          .where((n) => n.isVisible && !n.isFolder)
+          .toList(),
+      isAttachment: json['isAttachment'] == true,
     );
   }
 }

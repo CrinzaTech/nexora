@@ -8,9 +8,10 @@ import 'package:nexora/features/downloads/data/models/offline_item.dart';
 /// the watermark, resume point and progress tracking all still apply.
 ///
 /// [onlineUrl] is the file's normal link when the caller has one.
-void openDownload(BuildContext context, OfflineItem item, {String? onlineUrl}) {
+/// Completes when the viewer is closed.
+Future<void> openDownload(BuildContext context, OfflineItem item, {String? onlineUrl}) async {
   final url = onlineUrl == null || onlineUrl.isEmpty ? 'offline' : onlineUrl;
-  context.push(
+  await context.push(
     '${item.isVideo ? AppRoutes.videoPlayer : AppRoutes.pdfViewer}'
     '?title=${Uri.encodeComponent(item.title)}'
     '&url=${Uri.encodeComponent(url)}'

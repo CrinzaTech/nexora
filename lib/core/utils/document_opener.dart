@@ -145,6 +145,9 @@ class DocumentOpener {
   /// * [pdfExtra] is passed as `extra` to the PDF viewer route.
   /// * [onNonPdfOpened] fires when anything other than the PDF viewer
   ///   opens (those viewers don't track progress themselves).
+  ///
+  /// Completes when the viewer is closed again, so a caller (the video
+  /// page's related content) can pause first and resume afterwards.
   static Future<void> open(
     BuildContext context, {
     required String url,
@@ -161,15 +164,15 @@ class DocumentOpener {
     switch (kind) {
       case DocumentKind.pdf:
       case DocumentKind.image:
-        context.push(
+        if (kind == DocumentKind.image) onNonPdfOpened?.call();
+        await context.push(
           '${AppRoutes.pdfViewer}?title=$encTitle'
           '&url=${Uri.encodeComponent(url)}$pdfQuery',
           extra: pdfExtra,
         );
-        if (kind == DocumentKind.image) onNonPdfOpened?.call();
       case DocumentKind.office:
         onNonPdfOpened?.call();
-        context.push(
+        await context.push(
           '${AppRoutes.documentViewer}?title=$encTitle'
           '&url=${Uri.encodeComponent(officeViewerUrl(url))}'
           '&externalUrl=${Uri.encodeComponent(url)}',
@@ -177,7 +180,7 @@ class DocumentOpener {
       case DocumentKind.web:
         onNonPdfOpened?.call();
         if (url.toLowerCase().startsWith('http')) {
-          context.push(
+          await context.push(
             '${AppRoutes.documentViewer}?title=$encTitle'
             '&url=${Uri.encodeComponent(url)}'
             '&externalUrl=${Uri.encodeComponent(url)}',

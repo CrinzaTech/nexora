@@ -386,6 +386,24 @@ class BrandingConfig {
   /// Only meaningful when [tileOnlyIcon] is true and [tileBig] is off.
   final bool tileWideImage;
 
+  /// Same as [tileWideImage], for a 612×411 px upload (≈ 3:2, a landscape
+  /// photo-card) instead of a 2:1 one: the cell takes that shape
+  /// ([landscapeTileImageAspectRatio]) and the image fills it edge to edge.
+  ///
+  /// Wins over [tileWideImage] when both are on. Same conditions apply:
+  /// [tileOnlyIcon] on, [tileBig] off, and either no background ([tileBg]
+  /// off) or the [tileBgFill] gradient card.
+  final bool tileLandscapeImage;
+
+  /// True when either shaped-image flag is on — the tile follows the
+  /// upload's shape instead of a square.
+  bool get tileShapedImage => tileWideImage || tileLandscapeImage;
+
+  /// Width ÷ height of the cell a shaped-image tile gets.
+  double get tileImageAspectRatio => tileLandscapeImage
+      ? landscapeTileImageAspectRatio
+      : wideTileImageAspectRatio;
+
   // ── Home ───────────────────────────────────────────────────────────
 
   /// Show the Discover tab on Home: the row of quick-access icons (Live
@@ -464,6 +482,7 @@ class BrandingConfig {
     this.pngBg = false,
     this.pngBgDark = false,
     this.tileWideImage = false,
+    this.tileLandscapeImage = false,
     // Home
     this.showDiscoverTab = true,
     // Payment
@@ -555,6 +574,10 @@ const crinestaBranding = BrandingConfig(
   // landscape shape instead of a square. See the field doc on BrandingConfig.
   tileWideImage: false,
 
+  // true → the tile image is a 612×411 landscape card; the cell takes that
+  // shape and the image fills it edge to edge. Wins over tileWideImage.
+  tileLandscapeImage: false,
+
   // ── Home ────────────────────────────────────────────────────────
   // true → show the Discover tab (icon row under the banner + the pinned
   // bar); false → hide it. See the field doc on BrandingConfig.
@@ -576,5 +599,9 @@ const crinestaBranding = BrandingConfig(
 /// `BoxFit.contain`, so a slightly different ratio just leaves a hairline
 /// margin rather than cropping.
 const double wideTileImageAspectRatio = 2.0;
+
+/// Width ÷ height of the cell a [BrandingConfig.tileLandscapeImage] tile
+/// gets — the 612×411 px upload size.
+const double landscapeTileImageAspectRatio = 612 / 411;
 
 const BrandingConfig currentBranding = crinestaBranding;

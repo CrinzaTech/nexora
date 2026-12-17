@@ -13,7 +13,11 @@ import 'package:nexora/core/theme/screen.dart';
 import 'package:nexora/core/widgets/custom_appbar_widget.dart';
 import 'package:nexora/core/widgets/moving_watermark.dart';
 import 'package:nexora/features/courses/domain/usecases/get_live_class_recording_usecase.dart';
+import 'package:nexora/features/courses/presentation/related_content_registry.dart';
 import 'package:nexora/features/courses/presentation/widgets/custom_youtube_player.dart';
+import 'package:nexora/features/courses/presentation/widgets/module_card_widget.dart';
+import 'package:nexora/features/courses/presentation/widgets/related_content_panel.dart';
+import 'package:nexora/features/courses/data/models/course_model.dart';
 import 'package:nexora/features/downloads/data/services/offline_library.dart';
 import 'package:nexora/features/downloads/data/services/offline_media_server.dart';
 import 'package:flutter/material.dart';
@@ -166,27 +170,33 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     // passes that point, not up to [_recentEvery] later.
     if (!force && position < RecentVideosStore.minPosition) return;
     final now = DateTime.now();
-    if (!force && _recentSavedAt != null && now.difference(_recentSavedAt!) < _recentEvery) {
+    if (!force &&
+        _recentSavedAt != null &&
+        now.difference(_recentSavedAt!) < _recentEvery) {
       return;
     }
     _recentSavedAt = now;
-    unawaited(sl<RecentVideosStore>().recordWatched(
-      coursePurchasedId: widget.coursePurchasedId,
-      nodeId: widget.nodeId,
-      title: widget.title,
-      url: widget.url,
-      activateWatermark: widget.activateWatermark,
-      liveRoomId: widget.liveRoomId,
-      position: position,
-      duration: duration,
-    ));
+    unawaited(
+      sl<RecentVideosStore>().recordWatched(
+        coursePurchasedId: widget.coursePurchasedId,
+        nodeId: widget.nodeId,
+        title: widget.title,
+        url: widget.url,
+        activateWatermark: widget.activateWatermark,
+        liveRoomId: widget.liveRoomId,
+        position: position,
+        duration: duration,
+      ),
+    );
   }
 
   /// Last position and length the active player reported, or null when
   /// nothing has played yet.
   (Duration, Duration)? _currentProgress() {
     if (_isYoutube) {
-      return _ytDuration > Duration.zero || _ytPosition > Duration.zero ? (_ytPosition, _ytDuration) : null;
+      return _ytDuration > Duration.zero || _ytPosition > Duration.zero
+          ? (_ytPosition, _ytDuration)
+          : null;
     }
     final pod = _controller;
     if (pod == null || !_playerReady) return _lastPodProgress;
@@ -211,6 +221,176 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       }
       unawaited(_resume.flush());
     }
+  }
+
+  // ───────────────────────── Related content ──────────────────────────
+  //
+  // Material the educator attached under this video. Portrait shows it
+  // under the player (like YouTube's watch page); landscape shows a
+  // "Related" chip that slides the list in from the right. Opening an item
+  // pauses the video and resumes it when the learner comes back — leaving
+  // pod_player's full screen first and re-entering it afterwards, so the
+  // opened screen is never stacked on a landscape-locked route.
+
+  /// Null when this video has no related content (or was opened outside a
+  /// course, e.g. from Downloads before the course was loaded).
+  late final RelatedContentContext? _related = RelatedContentRegistry.of(
+    widget.nodeId,
+  );
+  bool get _hasRelated => _related?.items.isNotEmpty ?? false;
+
+  final YoutubePlaybackHandle _ytHandle = YoutubePlaybackHandle();
+
+  /// A related item's screen is open on top of this page. The watermark
+  /// and the landscape chip live in the root overlay, so they would float
+  /// over that screen unless hidden.
+  bool _childOpen = false;
+
+  /// The landscape side panel is open (the chip hides behind it).
+  bool _panelOpen = false;
+
+  /// pod_player full screen is its own route; the chip has to be an
+  /// overlay entry to sit above it (same reason as the watermark).
+  OverlayEntry? _relatedChipEntry;
+
+  bool get _isPlaying => _isYoutube
+      ? _ytHandle.isPlaying
+      : _playerReady && (_controller?.isVideoPlaying ?? false);
+
+  void _pausePlayback() {
+    if (_isYoutube) {
+      _ytHandle.pause();
+    } else if (_playerReady) {
+      _controller?.pause();
+    }
+  }
+
+  void _resumePlayback() {
+    if (_isYoutube) {
+      _ytHandle.play();
+    } else if (_playerReady) {
+      _controller?.play();
+    }
+  }
+
+  void _refreshOverlays() {
+    _watermarkEntry?.markNeedsBuild();
+    _relatedChipEntry?.markNeedsBuild();
+  }
+
+  /// Opens [item] with the course list's own rules ([ModuleCard.openNode]),
+  /// pausing first and resuming on return when something actually opened.
+  Future<void> _openRelated(CourseContent item) async {
+    final related = _related;
+    if (related == null || _childOpen || !mounted) return;
+    Future<void> open() => ModuleCard.openNode(
+      context,
+      module: item,
+      courseId: related.courseId,
+      coursePurchasedId: item.isAttachment ? 0 : related.coursePurchasedId,
+      activateWatermark: related.activateWatermark,
+      isFreeContent: related.isFreeContent,
+    );
+
+    // Locked / not released yet: the tap only shows a message (a root
+    // overlay toast or dialog, visible even over full screen). Keep playing.
+    if (item.isLocked || item.isScheduleLocked) {
+      await open();
+      return;
+    }
+
+    final wasPlaying = _isPlaying;
+    final controller = _controller;
+    final wasFullScreen =
+        !_isYoutube && _isFullScreen && _playerReady && controller != null;
+    _pausePlayback();
+    setState(() => _childOpen = true);
+    _refreshOverlays();
+    try {
+      if (wasFullScreen) {
+        controller.disableFullScreen(context);
+        // Let pod_player pop its full-screen route and rotate back before
+        // the item's screen is pushed.
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+      }
+      if (mounted) await open();
+    } finally {
+      if (mounted) {
+        await _afterRelatedClosed(
+          wasPlaying: wasPlaying,
+          wasFullScreen: wasFullScreen,
+        );
+      }
+    }
+  }
+
+  Future<void> _afterRelatedClosed({
+    required bool wasPlaying,
+    required bool wasFullScreen,
+  }) async {
+    // A related YouTube / Drive video is a second lecture page, and its
+    // dispose resets orientation and system UI to the app defaults. Put
+    // back what this page runs with.
+    if (_isYoutube) {
+      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      if (mounted &&
+          MediaQuery.orientationOf(context) == Orientation.landscape) {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      }
+    } else if (_isReel) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+    if (!mounted) return;
+    setState(() => _childOpen = false);
+    if (wasFullScreen && _playerReady && _controller != null) {
+      // Back to where the learner was: onToggleFullScreen(true) restores
+      // landscape + immersive mode and re-stacks the overlays.
+      _controller!.enableFullScreen();
+    }
+    _refreshOverlays();
+    if (wasPlaying) _resumePlayback();
+  }
+
+  Future<void> _openRelatedPanel() async {
+    final related = _related;
+    if (related == null || _panelOpen || _childOpen) return;
+    setState(() => _panelOpen = true);
+    _refreshOverlays();
+    final picked = await showRelatedSidePanel(context, related);
+    if (!mounted) return;
+    setState(() => _panelOpen = false);
+    _refreshOverlays();
+    if (picked != null) await _openRelated(picked);
+  }
+
+  /// Puts the full-screen chip on top of the overlay stack (after pod_player
+  /// pushed its full-screen route), or takes it away when leaving.
+  void _syncRelatedChip(OverlayState overlay) {
+    _relatedChipEntry?.remove();
+    _relatedChipEntry = null;
+    if (!_hasRelated || !_isFullScreen) return;
+    _relatedChipEntry = OverlayEntry(
+      builder: (context) {
+        if (!_isFullScreen || _childOpen || _panelOpen) {
+          return const SizedBox.shrink();
+        }
+        return Positioned(
+          top: 12,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Center(
+              child: RelatedContentChip(
+                count: _related!.items.length,
+                onTap: _openRelatedPanel,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    overlay.insert(_relatedChipEntry!);
   }
 
   final GlobalKey _playerKey = GlobalKey();
@@ -789,7 +969,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     // Error after a successful start — the "Error while playing video" card
     // pod_player draws itself. Usually the decoder giving up on the file.
     final value = _controller?.videoPlayerValue;
-    if (value != null && !value.hasError && value.isInitialized &&
+    if (value != null &&
+        !value.hasError &&
+        value.isInitialized &&
         value.position > Duration.zero) {
       _lastGoodPosition = value.position;
       _lastPodProgress = (value.position, value.duration);
@@ -905,6 +1087,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     unawaited(_resume.flush());
     _watermarkEntry?.remove();
     _watermarkEntry = null;
+    _relatedChipEntry?.remove();
+    _relatedChipEntry = null;
 
     final controller = _controller;
     if (controller != null) {
@@ -936,6 +1120,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     if (_watermarkEntry != null) return;
     _watermarkEntry = OverlayEntry(
       builder: (context) {
+        // Root overlay: it would otherwise float over the related item's
+        // screen pushed on top of this page.
+        if (_childOpen) return const SizedBox.shrink();
         if (_isFullScreen) {
           return Positioned.fill(
             child: IgnorePointer(
@@ -1005,7 +1192,21 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
         titleColor: AppColors.white,
         backgroundColor: AppColors.videoPlayerBgColor,
       ),
-      body: _buildBody(),
+      body: _hasRelated
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(aspectRatio: 16 / 9, child: _buildBody()),
+                SizedBox(height: Screen.getVerticalSize(10)),
+                Expanded(
+                  child: RelatedContentSection(
+                    related: _related!,
+                    onOpen: _openRelated,
+                  ),
+                ),
+              ],
+            )
+          : _buildBody(),
     );
   }
 
@@ -1050,6 +1251,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                       ),
                     ),
                   ),
+                  if (_hasRelated)
+                    RelatedContentChip(
+                      count: _related!.items.length,
+                      onTap: _openRelatedPanel,
+                    ),
                   // Clear of the player's own settings button, which sits
                   // here when the video reaches the top of the screen.
                   const SizedBox(width: 56),
@@ -1121,9 +1327,48 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       onError: _onYoutubeError,
       onProgress: _onYoutubeProgress,
       startAt: _youtubeStartAt,
+      handle: _ytHandle,
     );
 
-    if (isLandscape) return player;
+    if (isLandscape) {
+      if (!_hasRelated) return player;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          player,
+          Positioned(
+            top: 12,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Center(
+                child: RelatedContentChip(
+                  count: _related!.items.length,
+                  onTap: _openRelatedPanel,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (_hasRelated) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          player,
+          SizedBox(height: Screen.getVerticalSize(12)),
+          Expanded(
+            child: RelatedContentSection(
+              related: _related!,
+              onOpen: _openRelated,
+            ),
+          ),
+        ],
+      );
+    }
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1246,6 +1491,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                     overlay.insert(_watermarkEntry!);
                     _watermarkEntry!.markNeedsBuild();
                   }
+                  _syncRelatedChip(overlay);
                 });
               },
             ),

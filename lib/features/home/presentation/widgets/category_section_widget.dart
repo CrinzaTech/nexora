@@ -648,7 +648,12 @@ class CategorySection extends StatelessWidget {
           ).clamp(0.0, rh.isLargeScreen ? 130.0 : 100.0);
 
     // Tighter horizontal spacing for the icon grid.
-    final double crossAxisSpacing = iconOnly ? 10 : 15;
+    // A shaped image (Tile_Wide_Image / Tile_Landscape_Image) fills its cell
+    // edge to edge, so the gap is all the separation there is — kept tight,
+    // and used for the row gap too so both read identical.
+    final double crossAxisSpacing = iconOnly
+        ? (currentBranding.tileShapedImage ? 6 : 10)
+        : 15;
 
     return Padding(
       padding: isFull
@@ -715,8 +720,8 @@ class CategorySection extends StatelessWidget {
                 // Tile_Wide_Image: a landscape, card-shaped upload takes a
                 // cell of its own shape instead of a square one, so it is
                 // not left floating in empty space above and below.
-                final double bareImageHeight = currentBranding.tileWideImage
-                    ? cellWidth / wideTileImageAspectRatio
+                final double bareImageHeight = currentBranding.tileShapedImage
+                    ? cellWidth / currentBranding.tileImageAspectRatio
                     : cellWidth;
                 //
                 // The shape also holds under Tile_Bg_Fill: the gradient card
@@ -726,7 +731,7 @@ class CategorySection extends StatelessWidget {
                 // keeps its own cell.
                 final bool wideCell =
                     !tileBig &&
-                    currentBranding.tileWideImage &&
+                    currentBranding.tileShapedImage &&
                     (currentBranding.tileBgFill || !currentBranding.tileBg);
                 final double cellHeight = tileBig
                     ? cellWidth
@@ -768,7 +773,17 @@ class CategorySection extends StatelessWidget {
                         ],
                       ),
                       if (ri < rows.length - 1)
-                        SizedBox(height: Screen.getVerticalSize(10)),
+                        // A shaped image fills its cell edge to edge, so the
+                        // gap between cells *is* the visible gap. Row gap
+                        // then has to equal the column gap exactly, or the
+                        // grid reads uneven — the scaled vertical size
+                        // drifted from the flat crossAxisSpacing on every
+                        // screen that isn't the design height.
+                        SizedBox(
+                          height: currentBranding.tileShapedImage
+                              ? crossAxisSpacing
+                              : Screen.getVerticalSize(10),
+                        ),
                     ],
                   ],
                 );
@@ -908,7 +923,7 @@ class _CategoryCard extends StatelessWidget {
             tileBgDark: tileBgDark,
             pngBg: pngBg,
             pngBgDark: pngBgDark,
-            wideImage: currentBranding.tileWideImage,
+            wideImage: currentBranding.tileShapedImage,
             onTap: onTap,
           )
         : _DefaultCard(
@@ -927,7 +942,7 @@ class _CategoryCard extends StatelessWidget {
             tileBgDark: tileBgDark,
             pngBg: pngBg,
             pngBgDark: pngBgDark,
-            wideImage: currentBranding.tileWideImage,
+            wideImage: currentBranding.tileShapedImage,
             onTap: onTap,
           );
   }

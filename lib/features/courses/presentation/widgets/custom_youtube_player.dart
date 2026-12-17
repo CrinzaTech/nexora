@@ -81,6 +81,19 @@ class CaptionTrack {
 /// Column, ListView or anywhere else. In landscape the underlying
 /// [YoutubePlayerBuilder] takes over the whole screen — the host must hide
 /// its app bar and unlock device orientation. See `PLAYER_INTEGRATION.md`.
+/// Lets the host page pause and resume the YouTube player — the lecture
+/// page pauses while the learner opens related content and resumes on
+/// return. Bound to the player while it is mounted; a no-op otherwise.
+class YoutubePlaybackHandle {
+  YoutubePlayerController? _controller;
+
+  bool get isPlaying => _controller?.value.isPlaying ?? false;
+
+  void pause() => _controller?.pause();
+
+  void play() => _controller?.play();
+}
+
 class CustomYoutubePlayer extends StatefulWidget {
   const CustomYoutubePlayer({
     super.key,
@@ -94,6 +107,7 @@ class CustomYoutubePlayer extends StatefulWidget {
     this.onError,
     this.onProgress,
     this.startAt,
+    this.handle,
   });
 
   /// Full YouTube URL or a bare 11-character video id.
@@ -131,6 +145,9 @@ class CustomYoutubePlayer extends StatefulWidget {
 
   /// Where playback starts (resume point). Null starts from the top.
   final Duration? startAt;
+
+  /// Pause / play access for the host page.
+  final YoutubePlaybackHandle? handle;
 
   @override
   State<CustomYoutubePlayer> createState() => _CustomYoutubePlayerState();
@@ -189,11 +206,18 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
     _fadeController.forward();
 
     _controller.addListener(_onPlayerValueChanged);
+    widget.handle?._controller = _controller;
   }
 
   @override
   void didUpdateWidget(CustomYoutubePlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.handle != widget.handle) {
+      if (oldWidget.handle?._controller == _controller) {
+        oldWidget.handle?._controller = null;
+      }
+      widget.handle?._controller = _controller;
+    }
     if (oldWidget.videoUrl == widget.videoUrl) return;
 
     final next = YoutubePlayer.convertUrlToId(widget.videoUrl);
@@ -323,6 +347,11 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
   void dispose() {
     _landscapeControlsTimer?.cancel();
     _controller.removeListener(_onPlayerValueChanged);
+    // A retry remounts the player with the same handle: only let go of it
+    // if it still points at this player's controller.
+    if (widget.handle?._controller == _controller) {
+      widget.handle?._controller = null;
+    }
     _controller.dispose();
     _fadeController.dispose();
     super.dispose();
@@ -601,10 +630,7 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
                               ),
                       ),
                       trailing: selected
-                          ? Icon(
-                              Icons.check_rounded,
-                              color: AppColors.primary,
-                            )
+                          ? Icon(Icons.check_rounded, color: AppColors.primary)
                           : null,
                       onTap: () {
                         _selectCaptionLanguage(track);
@@ -768,10 +794,7 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: AppSizes.borderRadiusL,
-        child: player,
-      ),
+      child: ClipRRect(borderRadius: AppSizes.borderRadiusL, child: player),
     );
   }
 
@@ -824,7 +847,9 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
                         isPlaying
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
-                        color: isPlaying ? AppColors.alwaysWhite : AppColors.onPrimary,
+                        color: isPlaying
+                            ? AppColors.alwaysWhite
+                            : AppColors.onPrimary,
                         size: AppSizes.iconM,
                       ),
                       const SizedBox(width: 6),
@@ -833,7 +858,9 @@ class _CustomYoutubePlayerState extends State<CustomYoutubePlayer>
                         style: _chrome(
                           AppTypography.buttonMedium,
                           14,
-                          isPlaying ? AppColors.alwaysWhite : AppColors.onPrimary,
+                          isPlaying
+                              ? AppColors.alwaysWhite
+                              : AppColors.onPrimary,
                         ),
                       ),
                     ],

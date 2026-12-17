@@ -526,8 +526,13 @@ class _HomePageState extends State<HomePage>
                                       SizedBox(
                                         // Tighter under the discover row, which
                                         // already carries its own bottom padding.
+                                        // With no New Courses rail either,
+                                        // this gap and the one below it would
+                                        // stack straight onto each other —
+                                        // the one below owns it instead.
                                         height: Screen.getVerticalSize(
-                                          currentBranding.showDiscoverTab
+                                          currentBranding.showDiscoverTab ||
+                                                  dashboard.newCourses.isEmpty
                                               ? 0
                                               : 25,
                                         ),
@@ -555,11 +560,17 @@ class _HomePageState extends State<HomePage>
                                         // With no New Courses rail this is the
                                         // only gap under the discover row, which
                                         // already has its own bottom padding.
+                                        //
+                                        // Without the discover row either, the
+                                        // banner (and its page dots) runs
+                                        // straight into Featured Categories:
+                                        // a short gap is enough there.
                                         height: Screen.getVerticalSize(
-                                          currentBranding.showDiscoverTab &&
-                                                  dashboard.newCourses.isEmpty
+                                          dashboard.newCourses.isNotEmpty
+                                              ? 25
+                                              : currentBranding.showDiscoverTab
                                               ? 0
-                                              : 25,
+                                              : 8,
                                         ),
                                       ),
                                       CategorySection(
