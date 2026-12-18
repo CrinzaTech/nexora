@@ -306,6 +306,28 @@ class ExamRepositoryImpl implements ExamRepository {
   }
 
   @override
+  Future<Either<Failure, ExamResources>> getResources({
+    required int examId,
+    required String phoneNumber,
+    ExamContext context = ExamContext.standalone,
+  }) async {
+    try {
+      final json = await _apiClient.getExamResources(
+        examId,
+        phoneNumber,
+        context.nodeId,
+        context.courseId,
+        context.folderPath,
+      );
+      return _data(json).map(ExamResources.fromJson);
+    } on DioException catch (e) {
+      return Left(mapDioExceptionToFailure(e));
+    } catch (e) {
+      return Left(Failure.unknown(message: e.toString()));
+    }
+  }
+
+  @override
   Future<Either<Failure, AttemptStateResponse>> reattempt({
     required int examId,
     required String phoneNumber,

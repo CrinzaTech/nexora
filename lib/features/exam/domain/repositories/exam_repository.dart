@@ -137,6 +137,14 @@ abstract class ExamRepository {
     int top,
   });
 
+  /// After-exam links for this placement. The server only includes the
+  /// links once the exam's release rule unlocks them for this student.
+  Future<Either<Failure, ExamResources>> getResources({
+    required int examId,
+    required String phoneNumber,
+    ExamContext context,
+  });
+
   /// Practice drill: the whole paper, freshly shuffled on every call when the
   /// educator has shuffle turned on for the exam.
   /// Keyed by exam, not attempt — a drill has no attempt (`attemptId` is 0,

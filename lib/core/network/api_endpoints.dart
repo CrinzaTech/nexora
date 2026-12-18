@@ -230,6 +230,11 @@ class ApiEndpoints {
   // and an optional `top` (default 10, clamped server-side to 1-50).
   static const String examLeaderboard = '/api/v1/exam/{examId}/leaderboard';
 
+  // After-exam links (YouTube / Drive / web) the educator attached to the
+  // exam. Same phoneNumber + nodeId/courseId/folderPath as `examGate`; the
+  // links only come back once the exam's release rule unlocks them.
+  static const String examResources = '/api/v1/exam/{examId}/resources';
+
   // Practice drills (quizMode on, retryMode off). Keyed by examId, not an
   // attempt: nothing about a drill is recorded, so there is no attempt.
   static const String examPractice = '/api/v1/exam/{examId}/practice';

@@ -6,6 +6,7 @@ import 'package:nexora/core/theme/app_typography.dart';
 import 'package:nexora/core/widgets/custom_snackbar.dart';
 import 'package:nexora/features/exam/data/models/exam_models.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_atoms.dart';
+import 'package:nexora/features/exam/presentation/widgets/exam_resources_section.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_html_text.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_question_input.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_question_palette.dart';
@@ -700,6 +701,10 @@ class ExamPracticeSummaryView extends StatelessWidget {
                 ),
               ),
             ],
+            const ExamResourcesSection(
+              showLocked: false,
+              padding: EdgeInsets.only(top: AppSizes.paddingL),
+            ),
             const SizedBox(height: AppSizes.paddingXL),
             SizedBox(
               width: double.infinity,

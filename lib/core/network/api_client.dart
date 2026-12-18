@@ -682,6 +682,18 @@ abstract class ApiClient {
   );
 
   // ============================================================
+  // EXAM — After-exam content (links unlocked after the exam)
+  // ============================================================
+  @GET(ApiEndpoints.examResources)
+  Future<Map<String, dynamic>> getExamResources(
+    @Path('examId') int examId,
+    @Query('phoneNumber') String phoneNumber,
+    @Query('nodeId') String? nodeId,
+    @Query('courseId') int? courseId,
+    @Query('folderPath') String? folderPath,
+  );
+
+  // ============================================================
   // EXAM — Reattempt (start a new attempt after a finished one)
   // POST /api/v1/exam/{examId}/reattempt   Body: { phoneNumber }
   // ============================================================

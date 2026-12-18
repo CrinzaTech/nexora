@@ -10,6 +10,7 @@ import 'package:nexora/core/theme/app_sizes.dart';
 import 'package:nexora/core/theme/app_typography.dart';
 import 'package:nexora/features/exam/data/models/exam_models.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_atoms.dart';
+import 'package:nexora/features/exam/presentation/widgets/exam_resources_section.dart';
 import 'package:nexora/core/widgets/draggable_fab.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_html_text.dart';
 import 'package:nexora/features/exam/presentation/widgets/exam_question_palette.dart';
@@ -168,6 +169,9 @@ class _ExamResultViewState extends State<ExamResultView> {
                   const SizedBox(height: AppSizes.paddingS),
                   _retriesNote(),
                 ],
+                const ExamResourcesSection(
+                  padding: EdgeInsets.only(top: AppSizes.paddingM),
+                ),
                 const SizedBox(height: AppSizes.paddingS),
                 for (final section in result.sections) ...[
                   const SizedBox(height: AppSizes.paddingS),
@@ -209,7 +213,8 @@ class _ExamResultViewState extends State<ExamResultView> {
     final scheduled =
         result.resultReleaseMode == 'scheduled' && availableAt != null;
     return Center(
-      child: Padding(
+      // Scrolls: the after-exam links below can outgrow a short screen.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSizes.paddingL),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -233,6 +238,9 @@ class _ExamResultViewState extends State<ExamResultView> {
                 color: AppColors.textSecondary,
               ),
               textAlign: TextAlign.center,
+            ),
+            const ExamResourcesSection(
+              padding: EdgeInsets.only(top: AppSizes.paddingL),
             ),
             if (result.hasAttemptsLeft) ...[
               const SizedBox(height: AppSizes.paddingL),

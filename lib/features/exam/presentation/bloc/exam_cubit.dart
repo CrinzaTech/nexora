@@ -1222,6 +1222,28 @@ class ExamCubit extends SafeCubit<ExamState> {
     return result.fold((_) => null, (board) => board);
   }
 
+  /// After-exam links for THIS placement (see [_context]). Returns null on
+  /// any failure and never emits: the links are extra, so a failed fetch
+  /// just leaves the section hidden instead of putting the exam screen into
+  /// an error state the way [_phoneOrError] does.
+  ///
+  /// A student with no phone on their profile (email sign-in from a public
+  /// exam link) sends an empty one; the API treats it as absent.
+  Future<ExamResources?> fetchResources() async {
+    final phone =
+        _phone ??
+        (await repository.resolvePhoneNumber()).fold<String>(
+          (_) => '',
+          (p) => _phone = p,
+        );
+    final result = await repository.getResources(
+      examId: _examId,
+      phoneNumber: phone,
+      context: _context,
+    );
+    return result.fold((_) => null, (r) => r);
+  }
+
   @override
   Future<void> close() {
     _autosaveTimer?.cancel();

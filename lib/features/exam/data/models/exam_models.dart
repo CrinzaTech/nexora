@@ -1678,3 +1678,79 @@ class ExamLeaderboard {
     );
   }
 }
+
+// ── After-exam content ───────────────────────────────────────────────────
+
+/// `GET /exam/{examId}/resources` — links the educator attached to the exam,
+/// for this student at this placement. [items] is empty until [unlocked];
+/// [count] is always filled so a locked set can still be announced.
+class ExamResources {
+  final int examId;
+
+  /// `after_submit` | `with_results` | `after_window`.
+  final String releaseMode;
+  final bool unlocked;
+
+  /// When a locked set opens, if that is known (exam end time, or the
+  /// scheduled result time). UTC.
+  final DateTime? availableAt;
+
+  /// `not_submitted` | `results_pending` | `results_disabled` |
+  /// `window_open`; null when unlocked.
+  final String? lockedReason;
+  final int count;
+  final List<ExamResourceItem> items;
+
+  const ExamResources({
+    this.examId = 0,
+    this.releaseMode = 'after_submit',
+    this.unlocked = false,
+    this.availableAt,
+    this.lockedReason,
+    this.count = 0,
+    this.items = const [],
+  });
+
+  factory ExamResources.fromJson(Map<String, dynamic> json) {
+    final raw = json['items'];
+    return ExamResources(
+      examId: (json['examId'] as num?)?.toInt() ?? 0,
+      releaseMode: json['releaseMode']?.toString() ?? 'after_submit',
+      unlocked: json['unlocked'] == true,
+      availableAt: parseExamUtc(json['availableAt']),
+      lockedReason: json['lockedReason']?.toString(),
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      items: raw is List
+          ? raw
+                .whereType<Map<String, dynamic>>()
+                .map(ExamResourceItem.fromJson)
+                .where((i) => i.url.isNotEmpty)
+                .toList(growable: false)
+          : const [],
+    );
+  }
+}
+
+class ExamResourceItem {
+  final int id;
+  final String title;
+
+  /// `youtube` | `drive_video` | `drive_pdf` | `link`.
+  final String type;
+  final String url;
+
+  const ExamResourceItem({
+    required this.id,
+    required this.title,
+    required this.type,
+    required this.url,
+  });
+
+  factory ExamResourceItem.fromJson(Map<String, dynamic> json) =>
+      ExamResourceItem(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        title: json['title']?.toString() ?? '',
+        type: json['type']?.toString() ?? 'link',
+        url: json['url']?.toString().trim() ?? '',
+      );
+}
